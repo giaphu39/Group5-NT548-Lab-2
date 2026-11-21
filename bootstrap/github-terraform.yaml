@@ -1,0 +1,106 @@
+
+AWSTemplateFormatVersion: '2010-09-09'
+Description: NT548 Lab 2 Terraform state with optional GitHub Actions OIDC
+Parameters:
+  AuthMode:
+    Type: String
+    Default: oidc
+    AllowedValues: [oidc, learner-lab]
+  GitHubRepository:
+    Type: String
+    Default: ''
+    AllowedPattern: '(?:|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)'
+  GitHubSubject:
+    Type: String
+    Default: ''
+    Description: Exact immutable OIDC subject of main, or blank for a repository using the legacy subject.
+    AllowedPattern: '(?:|repo:[A-Za-z0-9_.-]+@[0-9]+/[A-Za-z0-9_.-]+@[0-9]+:ref:refs/heads/main)'
+  ExistingOidcProviderArn:
+    Type: String
+    Default: ''
+Rules:
+  RequireGitHubRepositoryForOidc:
+    RuleCondition: !Equals [!Ref AuthMode, oidc]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref GitHubRepository, '']]
+        AssertDescription: Set GitHubRepository to OWNER/REPO for OIDC.
+Conditions:
+  UseOidc: !Equals [!Ref AuthMode, oidc]
+  CreateOidcProvider: !And
+    - !Condition UseOidc
+    - !Equals [!Ref ExistingOidcProviderArn, '']
+  UseLegacySubject: !Equals [!Ref GitHubSubject, '']
+Resources:
+  StateBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+
+  GitHubProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateOidcProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  WorkflowRole:
+    Type: AWS::IAM::Role
+    Condition: UseOidc
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If [CreateOidcProvider, !Ref GitHubProvider, !Ref ExistingOidcProviderArn]
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !If
+                  - UseLegacySubject
+                  - !Sub 'repo:${GitHubRepository}:ref:refs/heads/main'
+                  - !Ref GitHubSubject
+      Policies:
+        - PolicyName: TerraformLabInfrastructure
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ec2:*
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}::parameter/aws/service/ami-amazon-linux-latest/*'
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt StateBucket.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource:
+                  - !Sub '${StateBucket.Arn}/lab2/terraform.tfstate'
+                  - !Sub '${StateBucket.Arn}/lab2/terraform.tfstate.tflock'
+              - Effect: Allow
+                Action: s3:DeleteObject
+                Resource: !Sub '${StateBucket.Arn}/lab2/terraform.tfstate.tflock'
+Outputs:
+  StateBucketName:
+    Value: !Ref StateBucket
+  GitHubRoleArn:
+    Condition: UseOidc
+    Value: !GetAtt WorkflowRole.Arn

@@ -1,0 +1,330 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  UIT - NT548 - LAB 02: AWS CloudFormation Template
+  Deploys a custom VPC with Public Subnet, Private Subnet, IGW, NAT Gateway, Route Tables,
+  Public Bastion EC2, and Isolated Private EC2 with strict Security Groups.
+
+# ==============================================================================
+# PARAMETERS
+# ==============================================================================
+Parameters:
+  ProjectName:
+    Type: String
+    Default: uit-nt548-cfn-lab2
+    Description: Project prefix identifier for naming and tagging resources.
+
+  VpcCIDR:
+    Type: String
+    Default: 10.0.0.0/16
+    Description: IPv4 CIDR block for the VPC.
+
+  PublicSubnetCIDR:
+    Type: String
+    Default: 10.0.1.0/24
+    Description: CIDR block for the Public Subnet (contains Bastion and NAT Gateway).
+
+  PrivateSubnetCIDR:
+    Type: String
+    Default: 10.0.11.0/24
+    Description: CIDR block for the Private Subnet (isolated application subnet).
+
+  AdminSSHLocation:
+    Type: String
+    AllowedPattern: '(?:[0-9]{1,3}\.){3}[0-9]{1,3}/32'
+    Description: Single public IPv4 address allowed to SSH into the bastion.
+
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues:
+      - t2.micro
+      - t3.micro
+      - t3.small
+    Description: EC2 instance type.
+
+  KeyName:
+    Type: AWS::EC2::KeyPair::KeyName
+    Description: Name of an existing EC2 KeyPair to enable SSH access to the instances.
+
+  LatestAmiId:
+    Type: 'AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>'
+    Default: '/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64'
+    Description: Automatically retrieves latest Amazon Linux 2023 AMI from AWS SSM Parameter Store.
+
+# ==============================================================================
+# RESOURCES
+# ==============================================================================
+Resources:
+  # ----------------------------------------------------------------------------
+  # 1. Virtual Private Cloud (VPC)
+  # ----------------------------------------------------------------------------
+  VPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCIDR
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-vpc'
+        - Key: Course
+          Value: NT548
+
+  # ----------------------------------------------------------------------------
+  # 2. Subnets
+  # ----------------------------------------------------------------------------
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: !Ref PublicSubnetCIDR
+      MapPublicIpOnLaunch: true
+      AvailabilityZone: !Select [ 0, !GetAZs '' ]
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-public-subnet'
+        - Key: Tier
+          Value: Public
+
+  PrivateSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: !Ref PrivateSubnetCIDR
+      MapPublicIpOnLaunch: false
+      AvailabilityZone: !Select [ 0, !GetAZs '' ]
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-private-subnet'
+        - Key: Tier
+          Value: Private
+
+  # ----------------------------------------------------------------------------
+  # 3. Internet Gateway
+  # ----------------------------------------------------------------------------
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-igw'
+
+  VPCGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref VPC
+      InternetGatewayId: !Ref InternetGateway
+
+  # ----------------------------------------------------------------------------
+  # 4. Elastic IP & NAT Gateway
+  # ----------------------------------------------------------------------------
+  NatGatewayEIP:
+    Type: AWS::EC2::EIP
+    DependsOn: VPCGatewayAttachment
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-nat-eip'
+
+  NatGateway:
+    Type: AWS::EC2::NatGateway
+    Properties:
+      AllocationId: !GetAtt NatGatewayEIP.AllocationId
+      SubnetId: !Ref PublicSubnet
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-nat-gw'
+
+  # ----------------------------------------------------------------------------
+  # 5. Route Tables & Associations
+  # ----------------------------------------------------------------------------
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-public-rt'
+
+  PublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: VPCGatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnetRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet
+      RouteTableId: !Ref PublicRouteTable
+
+  PrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-private-rt'
+
+  PrivateRoute:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref PrivateRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId: !Ref NatGateway
+
+  PrivateSubnetRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnet
+      RouteTableId: !Ref PrivateRouteTable
+
+  # ----------------------------------------------------------------------------
+  # 6. Security Groups
+  # ----------------------------------------------------------------------------
+  PublicSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub '${ProjectName}-public-ec2-sg'
+      GroupDescription: Enable SSH access strictly from specified admin IP
+      VpcId: !Ref VPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: !Ref AdminSSHLocation
+          Description: Inbound SSH from Admin
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+          Description: Outbound allowed
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-public-ec2-sg'
+
+  PrivateSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub '${ProjectName}-private-ec2-sg'
+      GroupDescription: Enable SSH and ICMP exclusively from Public EC2 Bastion
+      VpcId: !Ref VPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          SourceSecurityGroupId: !Ref PublicSecurityGroup
+          Description: SSH from Public EC2 Bastion SG
+        - IpProtocol: icmp
+          FromPort: 8
+          ToPort: 0
+          SourceSecurityGroupId: !Ref PublicSecurityGroup
+          Description: ICMP Ping from Public EC2 Bastion SG
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+          Description: Outbound allowed via NAT Gateway
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-private-ec2-sg'
+
+  # ----------------------------------------------------------------------------
+  # 7. EC2 Instances
+  # ----------------------------------------------------------------------------
+  PublicEC2Instance:
+    DependsOn: [PublicRoute, PublicSubnetRouteTableAssociation]
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: !Ref InstanceType
+      ImageId: !Ref LatestAmiId
+      KeyName: !Ref KeyName
+      SubnetId: !Ref PublicSubnet
+      SecurityGroupIds:
+        - !Ref PublicSecurityGroup
+      MetadataOptions:
+        HttpTokens: required
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: 8
+            VolumeType: gp3
+            Encrypted: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-public-bastion'
+        - Key: Role
+          Value: Bastion
+
+  PrivateEC2Instance:
+    DependsOn: [PrivateRoute, PrivateSubnetRouteTableAssociation]
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: !Ref InstanceType
+      ImageId: !Ref LatestAmiId
+      KeyName: !Ref KeyName
+      SubnetId: !Ref PrivateSubnet
+      SecurityGroupIds:
+        - !Ref PrivateSecurityGroup
+      MetadataOptions:
+        HttpTokens: required
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: 8
+            VolumeType: gp3
+            Encrypted: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectName}-private-app'
+        - Key: Role
+          Value: PrivateApp
+
+# ==============================================================================
+# OUTPUTS
+# ==============================================================================
+Outputs:
+  VpcId:
+    Description: VPC ID
+    Value: !Ref VPC
+
+  DefaultSecurityGroupId:
+    Description: Default security group created by EC2 for the VPC
+    Value: !GetAtt VPC.DefaultSecurityGroup
+
+  PublicSubnetId:
+    Description: Public Subnet ID
+    Value: !Ref PublicSubnet
+
+  PrivateSubnetId:
+    Description: Private Subnet ID
+    Value: !Ref PrivateSubnet
+
+  InternetGatewayId:
+    Description: Internet Gateway ID
+    Value: !Ref InternetGateway
+
+  NatGatewayId:
+    Description: NAT Gateway ID
+    Value: !Ref NatGateway
+
+  NatGatewayPublicIP:
+    Description: Elastic IP associated with NAT Gateway
+    Value: !Ref NatGatewayEIP
+
+  PublicEC2PublicIP:
+    Description: Public IP of Bastion EC2
+    Value: !GetAtt PublicEC2Instance.PublicIp
+
+  PrivateEC2PrivateIP:
+    Description: Private IP of Private EC2
+    Value: !GetAtt PrivateEC2Instance.PrivateIp
+
+  SSHCommandBastion:
+    Description: Direct SSH to Public Bastion
+    Value: !Sub 'ssh -i ${KeyName}.pem ec2-user@${PublicEC2Instance.PublicIp}'
+
+  SSHCommandPrivateJump:
+    Description: ProxyJump SSH to Private EC2 via Bastion
+    Value: !Sub 'ssh -i ${KeyName}.pem -J ec2-user@${PublicEC2Instance.PublicIp} ec2-user@${PrivateEC2Instance.PrivateIp}'

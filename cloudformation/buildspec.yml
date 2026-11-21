@@ -1,0 +1,21 @@
+
+version: 0.2
+
+phases:
+  install:
+    runtime-versions:
+      python: 3.12
+    commands:
+      - python -m venv /tmp/nt548-cfn-lint
+      - /tmp/nt548-cfn-lint/bin/pip install "cfn-lint==1.61.0"
+      - python -m venv /tmp/nt548-taskcat
+      - /tmp/nt548-taskcat/bin/pip install "taskcat==0.9.58"
+  build:
+    commands:
+      - /tmp/nt548-cfn-lint/bin/cfn-lint -r "$AWS_REGION" -t cloudformation/template.yaml cloudformation/pipeline.yaml bootstrap/github-terraform.yaml
+      - python cloudformation/prepare_taskcat.py /tmp/nt548-taskcat-test
+      - (cd /tmp/nt548-taskcat-test && /tmp/nt548-taskcat/bin/taskcat test run)
+artifacts:
+  base-directory: cloudformation
+  files:
+    - template.yaml

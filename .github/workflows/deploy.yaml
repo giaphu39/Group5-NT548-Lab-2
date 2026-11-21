@@ -1,0 +1,105 @@
+
+name: Terraform Lab 2
+
+on:
+  pull_request:
+    paths:
+      - terraform/**
+      - .github/workflows/deploy.yaml
+  push:
+    branches: [main]
+    paths:
+      - terraform/**
+      - .github/workflows/deploy.yaml
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options: [plan, apply, destroy]
+        default: plan
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: terraform
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.13.5"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false -lockfile=readonly
+      - run: terraform validate -no-color
+      - run: python -m pip install "checkov==3.2.495"
+      - name: Checkov full scan
+        run: checkov --config-file .checkov.yaml -d . --soft-fail
+      - name: Checkov required lab policies
+        run: checkov --config-file .checkov.yaml -d . --check CKV_AWS_8,CKV_AWS_24,CKV_AWS_79,CKV_AWS_130,CKV2_AWS_12
+
+  deploy:
+    needs: validate
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      ((vars.AWS_AUTH_MODE == 'learner-lab' && github.event_name == 'workflow_dispatch') ||
+       ((vars.AWS_AUTH_MODE == '' || vars.AWS_AUTH_MODE == 'oidc') &&
+        vars.AWS_ROLE_ARN != '' && github.event_name != 'pull_request'))
+    runs-on: ubuntu-latest
+    concurrency:
+      group: lab2-terraform-state
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_VAR_aws_region: ${{ vars.AWS_REGION }}
+      TF_VAR_admin_ssh_cidr: ${{ vars.ADMIN_SSH_CIDR }}
+      TF_VAR_key_name: ${{ vars.EC2_KEY_NAME }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      OPERATION: ${{ github.event_name == 'push' && 'apply' || inputs.operation }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.13.5"
+      - name: Configure AWS credentials with OIDC
+        if: vars.AWS_AUTH_MODE != 'learner-lab'
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Configure temporary Learner Lab credentials
+        if: vars.AWS_AUTH_MODE == 'learner-lab'
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Initialize remote state
+        run: |
+          : "${TF_STATE_BUCKET:?Set TF_STATE_BUCKET in repository variables}"
+          terraform init -input=false -lockfile=readonly \
+            -backend-config="bucket=$TF_STATE_BUCKET" -backend-config="region=$TF_VAR_aws_region"
+      - name: Plan
+        run: |
+          if [ "$OPERATION" = destroy ]; then
+            terraform plan -destroy -input=false -out=lab2.tfplan
+          else
+            terraform plan -input=false -out=lab2.tfplan
+          fi
+      - name: Apply the saved plan
+        if: env.OPERATION != 'plan'
+        run: terraform apply -input=false lab2.tfplan
+      - name: Show deployment outputs
+        if: env.OPERATION == 'apply'
+        run: terraform output

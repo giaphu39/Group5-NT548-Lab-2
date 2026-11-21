@@ -1,0 +1,33 @@
+
+services:
+  jenkins:
+    build: ./jenkins
+    container_name: nt548-jenkins
+    network_mode: host
+    group_add:
+      - "${DOCKER_GID:?Export the Docker socket group ID}"
+    environment:
+      JENKINS_OPTS: --httpListenAddress=127.0.0.1
+      KUBECONFIG: /var/jenkins_home/nt548.kubeconfig
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./nt548.kubeconfig:/var/jenkins_home/nt548.kubeconfig:ro
+  sonarqube:
+    image: sonarqube:community
+    container_name: nt548-sonarqube
+    network_mode: host
+    environment:
+      SONAR_WEB_HOST: 127.0.0.1
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
+    volumes:
+      - sonar_data:/opt/sonarqube/data
+      - sonar_extensions:/opt/sonarqube/extensions
+      - sonar_logs:/opt/sonarqube/logs
+
+volumes:
+  jenkins_home:
+    name: nt548_jenkins_home
+  sonar_data:
+  sonar_extensions:
+  sonar_logs:

@@ -1,0 +1,16 @@
+
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+*.pem
+*.key
+.env
+*.kubeconfig
+central-outputs.json
+**/taskcat_outputs/
+reports/
+__pycache__/
+.scannerwork/
