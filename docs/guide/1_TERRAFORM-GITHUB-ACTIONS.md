@@ -220,6 +220,23 @@ Write-Host "IP NAT Gateway: $($Infra.nat_public_ip.value)"
 if ($OutboundIp -eq $Infra.nat_public_ip.value) { Write-Host 'Ket qua: IP trung khop.' }
 ```
 
+### Sửa quyền file `.pem` trên Windows
+
+Nếu OpenSSH báo `UNPROTECTED PRIVATE KEY FILE` hoặc `Load key ...: bad permissions`, kiểm tra quyền của file `.pem`. Windows có thể cấp quyền cho những tài khoản khác qua thư mục cha, khiến OpenSSH bỏ qua key và báo `Permission denied (publickey)`.
+
+Trong cùng cửa sổ PowerShell đang có biến `$Pem`, chạy các lệnh dưới để cấp quyền đọc cho tài khoản Windows hiện tại, bỏ quyền kế thừa và xem lại quyền trên file:
+
+```powershell
+$KeyOwner = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+icacls.exe $Pem /grant:r "${KeyOwner}:(R)"
+if ($LASTEXITCODE -ne 0) { throw 'Khong cap duoc quyen doc file .pem.' }
+icacls.exe $Pem /inheritance:r
+if ($LASTEXITCODE -ne 0) { throw 'Khong bo duoc quyen ke thua cua file .pem.' }
+icacls.exe $Pem
+```
+
+Nếu kết quả chỉ còn tài khoản của bạn với quyền `(R)`, chạy lại phần kiểm tra từ dòng `Write-Host 'Bastion:'` trong khối trên. Dùng lại `$SshConfig` và `$Infra` của cửa sổ hiện tại. Chụp ảnh khi cả hai lệnh `hostname` trả kết quả và IP outbound khớp với IP NAT Gateway.
+
 Nếu SSH timeout, đợi EC2 sẵn sàng rồi kiểm tra IP mạng hiện tại có khớp CIDR đã dùng khi apply. Nếu dùng workspace Terraform khác trước đó, chọn `default` bằng `terraform -chdir=terraform workspace select default` sau khi init rồi chạy lại.
 
 **Chụp báo cáo C1-06.** Chụp PowerShell có hai hostname, IP outbound và IP NAT. Chú thích **Kiểm tra SSH qua bastion và đường ra Internet của EC2 private**.
@@ -238,9 +255,9 @@ $Cleanup = @{ Profile = $env:AWS_PROFILE; AccountId = $AccountId; Region = $Regi
 Sau khi xác nhận đúng account, region, stack và bucket, **dán khối sau vào PowerShell để dọn thật**. Lệnh gỡ biến role của lab trước khi hủy hạ tầng để chặn các lượt deploy mới. Script hủy hạ tầng Terraform trước rồi xóa bootstrap và bucket state. Nếu destroy lỗi, xử lý khi state còn tồn tại.
 
 ```powershell
-$RoleVariable = gh variable list --repo $Repo --json name --jq '.[] | select(.name == "AWS_ROLE_ARN") | .name'
+$RepoVariablesJson = gh variable list --repo $Repo --json name
 if ($LASTEXITCODE -ne 0) { throw 'Khong doc duoc GitHub variables.' }
-if ($RoleVariable) {
+if (($RepoVariablesJson | ConvertFrom-Json).name -contains 'AWS_ROLE_ARN') {
     gh variable delete AWS_ROLE_ARN --repo $Repo
     if ($LASTEXITCODE -ne 0) { throw 'Khong go duoc AWS_ROLE_ARN.' }
 }

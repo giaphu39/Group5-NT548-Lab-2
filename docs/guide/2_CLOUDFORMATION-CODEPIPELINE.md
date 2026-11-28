@@ -58,15 +58,19 @@ Khi danh sách đúng và đã bỏ các file thông tin đăng nhập, khóa ho
 
 **Lấy ở đâu** — Các biến trong PowerShell và tên key đối chiếu tại **EC2 → Key Pairs**.
 
+Trước khi deploy, bảo đảm nhánh `master` có các bản sửa cho tham số IAM role, dependency của Taskcat và quyền `DescribeStacks` của CodeBuild. Có thể đối chiếu bằng `git log -3 --oneline master`. Khối dưới dùng để tạo stack mới hoặc cập nhật stack đang có. Nếu vừa sửa IAM trong `pipeline.yaml`, chờ CloudFormation cập nhật stack xong rồi mới push mã hoặc chạy lại pipeline.
+
 ~~~powershell
 aws cloudformation deploy --template-file cloudformation/pipeline.yaml --stack-name nt548-lab2-pipeline --capabilities CAPABILITY_IAM --region $Region --parameter-overrides "AdminSSHLocation=$SshCidr" "KeyName=$KeyName" "BranchName=master" --no-fail-on-empty-changeset
 if ($LASTEXITCODE -ne 0) { throw 'Mo tab Events cua stack nt548-lab2-pipeline de xem loi.' }
-aws cloudformation describe-stacks --stack-name nt548-lab2-pipeline --region $Region --query 'Stacks[0].Outputs' --output table
+aws cloudformation describe-stacks --stack-name nt548-lab2-pipeline --region $Region --query 'Stacks[0].Outputs' --output table --no-cli-pager
 ~~~
 
-Đợi stack thành công. Ghi `PipelineName` để tìm đúng pipeline và `ArtifactBucketName` để kiểm tra khi dọn. Có thể lấy lại trong **CloudFormation → Stacks → nt548-lab2-pipeline → Outputs**.
+Khi thấy `Successfully created/updated stack - nt548-lab2-pipeline`, lưu `PipelineName` để tìm đúng pipeline và `ArtifactBucketName` để kiểm tra khi dọn. Nếu terminal hiện `-- More --`, nhấn `q` để về dấu nhắc PowerShell. Có thể lấy lại các giá trị trong **CloudFormation → Stacks → nt548-lab2-pipeline → Outputs**.
 
-**Word — 2.1 Dựng quy trình triển khai.** Ghi `pipeline.yaml` tạo CodeCommit, CodeBuild, CodePipeline, S3 artifact và EventBridge trong chế độ mặc định của lab. Ghi tên pipeline thực tế. Giữ riêng hai tên stack `nt548-lab2-pipeline` dùng cho quy trình và `nt548-lab2-network` dùng cho hạ tầng.
+**Dừng và chụp C2-00.** Chụp PowerShell thấy dòng tạo stack thành công và bảng có `PipelineName`, `ArtifactBucketName` và `DeployedStackName`. Nếu đã cuộn mất log, chụp tab **Outputs** của stack `nt548-lab2-pipeline` trên AWS Console. **Chú thích hình:** *Hình C2-00. Stack `nt548-lab2-pipeline` đã tạo và xuất tên pipeline [tên pipeline].*
+
+**Word — 2.1 Dựng quy trình triển khai.** Chèn **C2-00** rồi điền câu sau: *Nhóm dùng `cloudformation/pipeline.yaml` để tạo CodeCommit, CodeBuild, CodePipeline, S3 artifact và EventBridge. Stack `nt548-lab2-pipeline` tạo pipeline [PipelineName] và bucket [ArtifactBucketName]. Pipeline sẽ triển khai hạ tầng vào stack `nt548-lab2-network`.*
 
 ## 2. Push mã và xác nhận Source
 
@@ -84,17 +88,20 @@ if ((git remote) -contains 'codecommit') {
     git remote add codecommit $CodeCommitUrl
     if ($LASTEXITCODE -ne 0) { throw 'Khong them duoc remote codecommit.' }
 }
-git push codecommit master
+$CodeCommitGitConfig = "credential.https://git-codecommit.${Region}.amazonaws.com.helper="
+git -c $CodeCommitGitConfig push codecommit master
 if ($LASTEXITCODE -ne 0) { throw 'Push CodeCommit chua thanh cong.' }
 git rev-parse --short master
 ~~~
 
-Nếu remote `codecommit` đã có, xem `git remote get-url codecommit`. Nếu địa chỉ khác, chạy `git remote set-url codecommit $CodeCommitUrl` rồi push. Nếu Git báo thiếu `remote-codecommit`, quay lại bước nạp PATH ở mục 0. [Cách Git xác thực vào CodeCommit](https://docs.aws.amazon.com/codecommit/latest/userguide/setting-up-git-remote-codecommit.html)
+Nếu remote `codecommit` đã có, xem `git remote get-url codecommit`. Nếu địa chỉ khác, chạy `git remote set-url codecommit $CodeCommitUrl` rồi chạy lại lệnh push trong khối trên. Nếu Git báo thiếu `remote-codecommit`, quay lại bước nạp PATH ở mục 0. [Cách Git xác thực vào CodeCommit](https://docs.aws.amazon.com/codecommit/latest/userguide/setting-up-git-remote-codecommit.html)
+
+Tùy chọn `-c $CodeCommitGitConfig` bỏ qua Git Credential Manager cho host CodeCommit trong lần gọi này. `git-remote-codecommit` xác thực bằng phiên AWS của profile `lab2-personal`. Nếu phiên hết hạn, chạy `aws login --profile lab2-signin --region $Region`, rồi tiếp tục dùng `lab2-personal`. Nếu lệnh push cũ in `Failed to write item to store [0x6c6]` rồi vẫn hiện `master -> master`, đối chiếu SHA trên CodeCommit bằng `git -c $CodeCommitGitConfig ls-remote codecommit refs/heads/master`.
 
 1. Vào **CodeCommit → Repositories → nt548-lab2 → Commits**, chọn `master` và tìm commit vừa push.
 2. Vào **CodePipeline → Pipelines**, mở pipeline theo `PipelineName`. Đối chiếu commit ở Source với commit vừa push. Nếu chưa có execution cho commit đó sau khi làm mới, bấm **Release change** một lần. Ghi cách kích hoạt thực tế và execution ID.
 
-**Dừng và ghi báo cáo — C2-01.** Chụp trang commit CodeCommit thấy repo, nhánh và commit ID. Chú thích **Hình C2-01. Commit [SHA] trên nhánh master được dùng làm nguồn cho CodePipeline.** Trong Word, ghi pipeline bắt đầu bằng sự kiện push qua EventBridge hoặc bằng **Release change** theo lần chạy thực tế.
+**Dừng và chụp C2-01.** Chụp trang commit CodeCommit thấy repo `nt548-lab2`, nhánh `master` và commit ID. Có thể dùng ảnh PowerShell thấy kết quả `git push codecommit master` và dòng SHA do `git rev-parse --short master` in ra. **Chú thích hình:** *Hình C2-01. Commit [SHA] trên nhánh `master` được đưa lên CodeCommit làm nguồn cho CodePipeline.* Lưu execution ID và cách kích hoạt thực tế để điền ở mục Word 2.2.
 
 ## 3. Kiểm tra log Build và Deploy
 
@@ -107,66 +114,93 @@ Nếu remote `codecommit` đã có, xem `git remote get-url codecommit`. Nếu �
 3. Vào **CloudFormation → Stacks → nt548-lab2-network**, kiểm tra trạng thái `CREATE_COMPLETE` hoặc `UPDATE_COMPLETE`, mở **Outputs** và ghi tên/ID tài nguyên cần kiểm tra. Lệnh xem output tương đương:
 
 ~~~powershell
-aws cloudformation describe-stacks --stack-name nt548-lab2-network --region $Region --query 'Stacks[0].Outputs' --output table
+aws cloudformation describe-stacks --stack-name nt548-lab2-network --region $Region --query 'Stacks[0].{Stack:StackName,Status:StackStatus,Outputs:Outputs}' --output json --no-cli-pager
 ~~~
 
 Nếu Build hoặc Deploy lỗi, lưu lỗi đầu tiên từ CodeBuild Logs hoặc CloudFormation Events, ghi cách xử lý và chạy lại. Các thông tin thường cần đối chiếu là quyền, key pair, region và quota tài nguyên. Chỉ sang SSH/NAT khi stack workload đã triển khai thành công.
 
-**Dừng và ghi báo cáo.**
+### Các lỗi đã gặp khi chạy demo
+
+| Dòng lỗi trong Build logs | Cách xử lý |
+| --- | --- |
+| `cfn-lint` báo `E3703` hoặc `W1030` ở `Existing*RoleArn` | Dùng bản `pipeline.yaml` đã sửa giá trị mặc định của các tham số role. Commit và push bản sửa lên CodeCommit để CodeBuild lint đúng phiên bản. |
+| Taskcat báo `ModuleNotFoundError: No module named 'pkg_resources'` | Dùng bản `buildspec.yml` cài `taskcat==0.9.58` cùng `setuptools<82` trong môi trường riêng. Commit và push bản sửa. Dòng cảnh báo `pkg_resources is deprecated` có thể vẫn hiện khi Taskcat chạy. |
+| Taskcat báo `AccessDenied` cho `cloudformation:DescribeStacks` | Dùng bản `pipeline.yaml` đã bổ sung quyền đọc theo region cho role CodeBuild. **Chạy lại bước 1 và chờ stack cập nhật xong**, rồi mới push bản sửa theo bước 2. Nếu CodeCommit đã có đúng commit, bấm **Release change** một lần sau khi stack cập nhật xong. |
+
+Với lượt chạy lại, đối chiếu **Source revision** với SHA mới nhất đã push. Dùng log và ảnh của lượt đó khi cả ba stage thành công.
+
+**Dừng và chụp hai ảnh chính.** Nếu muốn minh họa thêm trạng thái stack, dùng ảnh C2-04.
 
 | Ảnh | Chụp gì | Chú thích có thể dùng |
 | --- | --- | --- |
-| **C2-02a / C2-02b** | Dòng lệnh hoặc kết quả cfn-lint và log Taskcat. | **Hình C2-02a.** Kiểm tra template bằng cfn-lint. **Hình C2-02b.** Kết quả Taskcat triển khai stack thử. |
-| **C2-03** | Source, Build và Deploy của đúng execution. | **Hình C2-03.** Trạng thái ba stage của execution [ID]. |
-| **C2-04** | Tên, trạng thái và tab **Outputs** hoặc **Resources** của stack workload. | **Hình C2-04.** Stack CloudFormation `nt548-lab2-network` sau stage Deploy. |
+| **C2-02** | **CodeBuild → Build logs**, chụp phần tổng kết Taskcat. Giữ thêm dòng chạy `cfn-lint` nếu hai phần vừa một khung hình. | **Hình C2-02.** Kết quả kiểm thử template CloudFormation trên CodeBuild. |
+| **C2-03** | **CodePipeline → Execution details**, chụp cả ba stage **Source, Build, Deploy** và trạng thái **Succeeded** của cùng một execution. | **Hình C2-03.** Ba stage của execution [ID] hoàn thành thành công. |
+| **C2-04 (nếu cần)** | **CloudFormation → nt548-lab2-network → Outputs** hoặc kết quả lệnh PowerShell ở trên. | **Hình C2-04.** Stack `nt548-lab2-network` ở trạng thái [trạng thái] sau Deploy. |
 
-**Word — 2.2 Kiểm tra và triển khai.** Ghi commit, execution ID, kết quả cfn-lint, kết quả Taskcat, trạng thái stack và việc CodeBuild bàn giao `template.yaml` qua S3 artifact cho CloudFormation. Đưa C2-02a/b, C2-03 và C2-04 vào phần này.
+**Word — 2.2 Kiểm tra và triển khai.** Chèn **C2-01, C2-02 và C2-03**. Điền đoạn ngắn theo lượt chạy của bạn. *Execution [ID] lấy commit [SHA] trên `master` qua [EventBridge hoặc Release change]. CodeBuild chạy cfn-lint và Taskcat [kết quả]. Stage Deploy tạo hoặc cập nhật stack `nt548-lab2-network`, đạt trạng thái [trạng thái].*
 
 ## 4. Thử SSH và NAT
 
-**Thông tin cần có** — IP public của bastion, IP private của máy bên trong, IP NAT và đường dẫn file `.pem`.
+**Thông tin cần có** — Stack `nt548-lab2-network` đã triển khai thành công, các biến ở bước 0 và file `.pem` của key pair đã chọn.
 
-**Lấy ở đâu** — Ở **CloudFormation → nt548-lab2-network → Outputs**, lấy `PublicEC2PublicIP`, `PrivateEC2PrivateIP` và `NatGatewayPublicIP`. Dùng file `.pem` của key pair đã chọn lúc triển khai.
-
-Mở cấu hình SSH riêng cho Câu 2 bằng PowerShell:
+**Dán cả khối vào PowerShell.** Lệnh lấy IP trực tiếp từ **Outputs** của CloudFormation rồi tạo file cấu hình SSH tạm. Nếu PowerShell hỏi đường dẫn file `.pem`, dán đường dẫn đến key đã dùng khi triển khai.
 
 ~~~powershell
-$SshConfig = Join-Path $env:USERPROFILE 'lab2-c2.sshconfig'
-notepad $SshConfig
-~~~
+$StackOutputsJson = aws cloudformation describe-stacks --stack-name nt548-lab2-network --region $Region --query 'Stacks[0].Outputs' --output json --no-cli-pager
+if ($LASTEXITCODE -ne 0) { throw 'Khong doc duoc stack nt548-lab2-network.' }
+$StackOutputs = $StackOutputsJson | ConvertFrom-Json -ErrorAction Stop
+$BastionIp = ($StackOutputs | Where-Object OutputKey -eq 'PublicEC2PublicIP').OutputValue
+$PrivateIp = ($StackOutputs | Where-Object OutputKey -eq 'PrivateEC2PrivateIP').OutputValue
+$NatIp = ($StackOutputs | Where-Object OutputKey -eq 'NatGatewayPublicIP').OutputValue
+if (!$BastionIp -or !$PrivateIp -or !$NatIp) { throw 'Kiem tra stage Deploy va Outputs cua stack.' }
 
-Dán đoạn dưới. Thay `PUBLIC_EC2_IP`, `PRIVATE_EC2_IP` và sửa `IdentityFile` nếu bạn lưu file ở nơi khác. Khi lưu lần đầu, chọn **All files** và lưu đúng tên `lab2-c2.sshconfig`. Với đường dẫn có khoảng trắng, đặt đường dẫn trong dấu ngoặc kép.
+$Pem = Join-Path $env:USERPROFILE "ssh-keys/$KeyName.pem"
+if (!(Test-Path -LiteralPath $Pem -PathType Leaf)) {
+    $Pem = (Read-Host 'Dan duong dan toi file .pem').Trim().Trim('"')
+}
+if (!(Test-Path -LiteralPath $Pem -PathType Leaf)) { throw 'Khong tim thay file .pem.' }
+$IdentityFile = (Resolve-Path -LiteralPath $Pem).Path.Replace('\', '/')
+$SshConfig = Join-Path ([System.IO.Path]::GetTempPath()) 'lab2-c2.sshconfig'
 
-~~~sshconfig
+$SshSettings = @"
 Host lab2-bastion
-  HostName PUBLIC_EC2_IP
+  HostName $BastionIp
   User ec2-user
-  IdentityFile ~/ssh-keys/nt548-lab2.pem
+  IdentityFile "$IdentityFile"
   IdentitiesOnly yes
 
 Host lab2-private
-  HostName PRIVATE_EC2_IP
+  HostName $PrivateIp
   User ec2-user
-  IdentityFile ~/ssh-keys/nt548-lab2.pem
+  IdentityFile "$IdentityFile"
   IdentitiesOnly yes
   ProxyJump lab2-bastion
-~~~
+"@
+[System.IO.File]::WriteAllText($SshConfig, $SshSettings + [Environment]::NewLine)
 
-~~~powershell
+Write-Host 'Bastion:'
 ssh -F $SshConfig lab2-bastion hostname
+if ($LASTEXITCODE -ne 0) { throw 'Kiem tra SSH vao bastion.' }
+Write-Host 'Private EC2 qua bastion:'
 ssh -F $SshConfig lab2-private hostname
-ssh -F $SshConfig lab2-private "curl -fsS https://checkip.amazonaws.com"
+if ($LASTEXITCODE -ne 0) { throw 'Kiem tra SSH vao private EC2.' }
+$OutboundIp = ssh -F $SshConfig lab2-private 'curl -fsS https://checkip.amazonaws.com'
+if ($LASTEXITCODE -ne 0 -or !$OutboundIp) { throw 'Kiem tra ket noi Internet tu private EC2.' }
+Write-Host "IP outbound cua private EC2: $OutboundIp"
+Write-Host "IP NAT Gateway: $NatIp"
+if ($OutboundIp.Trim() -ne $NatIp) { throw 'IP outbound khong khop IP NAT Gateway.' }
+Write-Host 'Ket qua: IP trung khop.'
 ~~~
 
-Đợi EC2 sẵn sàng nếu SSH chưa phản hồi. Khi timeout, kiểm tra IPv4 `/32` của mạng hiện tại, IP của máy và security group. Kiểm thử NAT đạt khi IP ở lệnh cuối khớp IP NAT trong output. Giữ hostname hai máy và kết quả đối chiếu để ghi báo cáo.
+Khi OpenSSH hỏi xác nhận host lần đầu, đối chiếu địa chỉ với Outputs, rồi nhập `yes` để tiếp tục. Nếu SSH timeout, đợi EC2 sẵn sàng rồi kiểm tra IPv4 `/32` của mạng hiện tại và security group. Nếu gặp `UNPROTECTED PRIVATE KEY FILE`, dùng [các lệnh sửa quyền file .pem ở Câu 1](1_TERRAFORM-GITHUB-ACTIONS.md#sửa-quyền-file-pem-trên-windows) với biến `$Pem` rồi chạy lại từ dòng `Write-Host 'Bastion:'`.
 
-**Dừng và ghi báo cáo — C2-05.** Chụp cả hai hostname và IP outbound trên terminal. Chú thích **Hình C2-05. Kiểm thử SSH qua bastion và đường ra Internet của EC2 private do CloudFormation triển khai.**
+**Dừng và chụp C2-05.** Chụp PowerShell từ phần hai hostname đến dòng `Ket qua: IP trung khop.` *Hình C2-05. Kiểm tra SSH qua bastion và xác nhận EC2 private truy cập Internet qua NAT Gateway.*
 
-**Word — 2.3 Kiểm thử.** Ghi SSH trực tiếp vào bastion, SSH qua bastion và IP từ `curl` [khớp/không khớp] với `NatGatewayPublicIP`.
+**Word — 2.3 Kiểm thử.** Chèn **C2-05** sau câu: *SSH vào bastion trả về hostname [hostname bastion]. SSH qua bastion vào EC2 private trả về [hostname private]. IP outbound [IP từ curl] [khớp hoặc không khớp] với IP NAT Gateway [IP từ Outputs].*
 
 ## 5. Dọn AWS và hoàn tất phần Câu 2
 
-**Thông tin cần có** — C2-01 đến C2-05, commit, execution ID, log và tên bucket artifact.
+**Thông tin cần có** — Ảnh demo đã lưu, commit, execution ID và tên bucket artifact. Giữ thêm log nếu cần bàn giao cho người viết báo cáo.
 
 **Lấy ở đâu** — Pipeline, build logs và Outputs của stack pipeline.
 
@@ -180,6 +214,6 @@ $Cleanup = @{ Profile = $env:AWS_PROFILE; AccountId = $AccountId; Region = $Regi
 
 Kiểm tra stack test còn sót, `nt548-lab2-network`, `nt548-lab2-pipeline`, S3 artifact và CloudWatch log group của CodeBuild. Vào đúng region để kiểm tra **EC2 → Instances** đã terminated, **VPC → NAT gateways** đã deleted, **EC2 → Elastic IPs** đã release IP của bài và **EC2 → Volumes** đã dọn volume của bài. Tìm theo ID hoặc tên đã ghi lúc demo.
 
-**Dừng và ghi báo cáo — C2-06.** Chụp kết quả dọn. Chú thích **Hình C2-06. Kết quả dọn workload, pipeline và tài nguyên AWS của Câu 2.**
+**Dừng và chụp C2-06.** Chụp PowerShell sau khi lệnh có `-Apply` trả về `Cleanup complete for the resources identified above.` Giữ các dòng tên stack và bucket nếu cùng nằm trong khung hình. **Chú thích hình:** *Hình C2-06. Kết quả dọn stack workload, stack pipeline và tài nguyên AWS của Câu 2.*
 
-**Word — 2.4 Dọn và kết luận.** Ghi kết quả thực tế theo sườn **dựng pipeline → nguồn và commit → cfn-lint/Taskcat → Deploy → SSH/NAT → dọn**. Thay mọi ô `[...]` bằng giá trị đã quan sát. Che thông tin xác thực và khóa riêng khỏi ảnh.
+**Word — 2.4 Dọn và kết luận.** Chèn **C2-06** rồi điền: *Sau khi lưu ảnh demo, nhóm chạy script dọn và xác nhận [các stack, bucket và tài nguyên đã dọn]. Tài nguyên còn lại sau khi đối chiếu AWS Console: [không còn hoặc tên và trạng thái tài nguyên].* Thay mọi ô `[...]` bằng giá trị đã quan sát và che thông tin xác thực khỏi ảnh.
