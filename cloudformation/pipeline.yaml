@@ -24,22 +24,23 @@ Parameters:
     AllowedValues: [create, existing]
   ExistingBuildRoleArn:
     Type: String
-    Default: ''
+    Default: arn:aws:iam::000000000000:role/UnusedInCreateMode
   ExistingPipelineRoleArn:
     Type: String
-    Default: ''
+    Default: arn:aws:iam::000000000000:role/UnusedInCreateMode
   ExistingCloudFormationRoleArn:
     Type: String
-    Default: ''
+    Default: arn:aws:iam::000000000000:role/UnusedInCreateMode
 
 Rules:
+  # The placeholder is valid ARN syntax but is only a default for create mode.
   RequireExistingRoles:
     RuleCondition: !Equals [!Ref RoleMode, existing]
     Assertions:
       - Assert: !And
-          - !Not [!Equals [!Ref ExistingBuildRoleArn, '']]
-          - !Not [!Equals [!Ref ExistingPipelineRoleArn, '']]
-          - !Not [!Equals [!Ref ExistingCloudFormationRoleArn, '']]
+          - !Not [!Contains [['', 'arn:aws:iam::000000000000:role/UnusedInCreateMode'], !Ref ExistingBuildRoleArn]]
+          - !Not [!Contains [['', 'arn:aws:iam::000000000000:role/UnusedInCreateMode'], !Ref ExistingPipelineRoleArn]]
+          - !Not [!Contains [['', 'arn:aws:iam::000000000000:role/UnusedInCreateMode'], !Ref ExistingCloudFormationRoleArn]]
         AssertDescription: Supply the existing CodeBuild, CodePipeline and CloudFormation service role ARNs.
 
 Conditions:
