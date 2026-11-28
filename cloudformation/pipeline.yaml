@@ -137,12 +137,18 @@ Resources:
                 Action:
                   - cloudformation:CreateStack
                   - cloudformation:DeleteStack
-                  - cloudformation:DescribeStacks
                   - cloudformation:DescribeStackEvents
                   - cloudformation:DescribeStackResources
                   - cloudformation:ListStackResources
                   - cloudformation:GetTemplate
                 Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/tCaT-*/*'
+              # Taskcat can describe stacks without supplying a StackName.
+              - Effect: Allow
+                Action: cloudformation:DescribeStacks
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
               - Effect: Allow
                 Action: [cloudformation:ListStacks, cloudformation:ValidateTemplate, sts:GetCallerIdentity]
                 Resource: '*'
