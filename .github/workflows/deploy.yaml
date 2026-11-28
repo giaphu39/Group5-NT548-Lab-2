@@ -37,7 +37,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: terraform fmt -check -recursive
-      - run: terraform init -backend=false -input=false -lockfile=readonly
+      # Let init record the Linux runner's checksum after verifying the locked provider.
+      - run: terraform init -backend=false -input=false
       - run: terraform validate -no-color
       - run: python -m pip install "checkov==3.2.495"
       - name: Checkov full scan
@@ -88,7 +89,7 @@ jobs:
       - name: Initialize remote state
         run: |
           : "${TF_STATE_BUCKET:?Set TF_STATE_BUCKET in repository variables}"
-          terraform init -input=false -lockfile=readonly \
+          terraform init -input=false \
             -backend-config="bucket=$TF_STATE_BUCKET" -backend-config="region=$TF_VAR_aws_region"
       - name: Plan
         run: |
