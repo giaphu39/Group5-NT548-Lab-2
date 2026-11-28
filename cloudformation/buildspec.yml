@@ -9,7 +9,8 @@ phases:
       - python -m venv /tmp/nt548-cfn-lint
       - /tmp/nt548-cfn-lint/bin/pip install "cfn-lint==1.61.0"
       - python -m venv /tmp/nt548-taskcat
-      - /tmp/nt548-taskcat/bin/pip install "taskcat==0.9.58"
+      # Taskcat imports pkg_resources, which setuptools removed in version 82.
+      - /tmp/nt548-taskcat/bin/pip install "taskcat==0.9.58" "setuptools<82"
   build:
     commands:
       - /tmp/nt548-cfn-lint/bin/cfn-lint -r "$AWS_REGION" -t cloudformation/template.yaml cloudformation/pipeline.yaml bootstrap/github-terraform.yaml
