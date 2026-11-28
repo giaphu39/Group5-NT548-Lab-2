@@ -14,7 +14,7 @@
 
 Module `vpc` dựng VPC, public subnet, private subnet và hai đường ra Internet. Public subnet đi qua Internet Gateway. Private subnet đi qua NAT Gateway đặt trong public subnet. Module `security_groups` giới hạn SSH vào bastion theo IPv4 /32 và giới hạn SSH vào private EC2 theo security group của bastion. Module `ec2` tạo hai máy EC2 trong các subnet tương ứng.
 
-Workflow `Terraform Lab 2` chạy kiểm tra định dạng, validate và Checkov. Job triển khai trên `main` nhận quyền AWS ngắn hạn qua OIDC, lưu state trên S3 và chạy plan trước khi apply.
+Workflow `Terraform Lab 2` chạy kiểm tra định dạng, validate và Checkov. Job triển khai trên `master` nhận quyền AWS ngắn hạn qua OIDC, lưu state trên S3 và chạy plan trước khi apply.
 
 | Kiểm tra | Kết quả hoặc bằng chứng cần bổ sung |
 | --- | --- |
@@ -25,7 +25,7 @@ Workflow `Terraform Lab 2` chạy kiểm tra định dạng, validate và Checko
 
 ## Câu 2 (3 điểm) – CloudFormation và AWS CodePipeline
 
-Template `cloudformation/pipeline.yaml` khai báo CodeCommit, CodeBuild, CodePipeline và EventBridge. Khi có commit trên `main`, CodePipeline lấy source. CodeBuild chạy cfn-lint và dùng Taskcat để tạo rồi dọn stack thử nghiệm. Stage Deploy nhận `template.yaml` từ build artifact và tạo hoặc cập nhật stack `nt548-lab2-network`. Stack này tạo một bộ VPC và EC2 riêng cho Câu 2.
+Template `cloudformation/pipeline.yaml` khai báo CodeCommit, CodeBuild, CodePipeline và EventBridge. Khi có commit trên `master`, CodePipeline lấy source. CodeBuild chạy cfn-lint và dùng Taskcat để tạo rồi dọn stack thử nghiệm. Stage Deploy nhận `template.yaml` từ build artifact và tạo hoặc cập nhật stack `nt548-lab2-network`. Stack này tạo một bộ VPC và EC2 riêng cho Câu 2.
 
 | Kiểm tra | Kết quả hoặc bằng chứng cần bổ sung |
 | --- | --- |

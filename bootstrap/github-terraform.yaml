@@ -13,8 +13,8 @@ Parameters:
   GitHubSubject:
     Type: String
     Default: ''
-    Description: Exact immutable OIDC subject of main, or blank for a repository using the legacy subject.
-    AllowedPattern: '(?:|repo:[A-Za-z0-9_.-]+@[0-9]+/[A-Za-z0-9_.-]+@[0-9]+:ref:refs/heads/main)'
+    Description: Exact immutable OIDC subject of master, or blank for a repository using the legacy subject.
+    AllowedPattern: '(?:|repo:[A-Za-z0-9_.-]+@[0-9]+/[A-Za-z0-9_.-]+@[0-9]+:ref:refs/heads/master)'
   ExistingOidcProviderArn:
     Type: String
     Default: ''
@@ -71,7 +71,7 @@ Resources:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
                 token.actions.githubusercontent.com:sub: !If
                   - UseLegacySubject
-                  - !Sub 'repo:${GitHubRepository}:ref:refs/heads/main'
+                  - !Sub 'repo:${GitHubRepository}:ref:refs/heads/master'
                   - !Ref GitHubSubject
       Policies:
         - PolicyName: TerraformLabInfrastructure

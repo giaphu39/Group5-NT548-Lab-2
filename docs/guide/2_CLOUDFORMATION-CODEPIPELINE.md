@@ -4,7 +4,7 @@ Dùng file này từ lúc chuẩn bị mã đến lúc dọn AWS. Câu 2 tạo r
 
 ## 0. Chuẩn bị PowerShell, Git và CodeCommit helper
 
-**Thông tin cần có** — Profile `lab2-personal`, Account ID, key pair và file `.pem`, commit trên nhánh `main` và Git CodeCommit helper.
+**Thông tin cần có** — Profile `lab2-personal`, Account ID, key pair và file `.pem`, commit trên nhánh `master` và Git CodeCommit helper.
 
 **Lấy ở đâu** — AWS và key pair ở [checklist AWS cá nhân](KIEM-TRA-AWS-CA-NHAN.md). Cách cài helper ở [mục 3 của hướng dẫn cài công cụ](HUONG-DAN-CAI-CONG-CU.md#3-cài-cầu-nối-git-cho-codecommit-khi-làm-câu-2).
 
@@ -29,7 +29,7 @@ Kiểm tra Git và chương trình trợ giúp CodeCommit:
 
 ~~~powershell
 git rev-parse --show-toplevel
-git rev-parse --short main
+git rev-parse --short master
 python -m pip show git-remote-codecommit
 Get-Command git-remote-codecommit -ErrorAction SilentlyContinue
 ~~~
@@ -45,12 +45,12 @@ Get-Command git-remote-codecommit
 Nếu pip báo gói chưa cài, cài bằng `python -m pip install --user --no-cache-dir git-remote-codecommit` rồi kiểm tra lại PATH. Nếu làm Câu 2 trước và `LAB2` chưa có repo Git riêng, khởi tạo Git tại gốc `LAB2`, stage và xem danh sách trước khi commit.
 
 ~~~powershell
-git init -b main
+git init -b master
 git add .
 git diff --cached --name-only
 ~~~
 
-Khi danh sách đúng và đã bỏ các file thông tin đăng nhập, khóa hoặc ảnh cá nhân nếu có, chạy `git commit -m "Add NT548 Lab 2"`. Nếu repo Git đã có, xác nhận gốc repo là `LAB2` và commit cần demo nằm trên nhánh `main`. Giữ bản mã nguồn local hoặc trên GitHub sau buổi demo.
+Khi danh sách đúng và đã bỏ các file thông tin đăng nhập, khóa hoặc ảnh cá nhân nếu có, chạy `git commit -m "Add NT548 Lab 2"`. Nếu repo Git đã có, xác nhận gốc repo là `LAB2` và commit cần demo nằm trên nhánh `master`. Giữ bản mã nguồn local hoặc trên GitHub sau buổi demo.
 
 ## 1. Tạo stack pipeline và lấy tên
 
@@ -59,7 +59,7 @@ Khi danh sách đúng và đã bỏ các file thông tin đăng nhập, khóa ho
 **Lấy ở đâu** — Các biến trong PowerShell và tên key đối chiếu tại **EC2 → Key Pairs**.
 
 ~~~powershell
-aws cloudformation deploy --template-file cloudformation/pipeline.yaml --stack-name nt548-lab2-pipeline --capabilities CAPABILITY_IAM --region $Region --parameter-overrides "AdminSSHLocation=$SshCidr" "KeyName=$KeyName"
+aws cloudformation deploy --template-file cloudformation/pipeline.yaml --stack-name nt548-lab2-pipeline --capabilities CAPABILITY_IAM --region $Region --parameter-overrides "AdminSSHLocation=$SshCidr" "KeyName=$KeyName" "BranchName=master" --no-fail-on-empty-changeset
 if ($LASTEXITCODE -ne 0) { throw 'Mo tab Events cua stack nt548-lab2-pipeline de xem loi.' }
 aws cloudformation describe-stacks --stack-name nt548-lab2-pipeline --region $Region --query 'Stacks[0].Outputs' --output table
 ~~~
@@ -70,9 +70,9 @@ aws cloudformation describe-stacks --stack-name nt548-lab2-pipeline --region $Re
 
 ## 2. Push mã và xác nhận Source
 
-**Thông tin cần có** — `PipelineName` đã ghi và commit trên nhánh `main`.
+**Thông tin cần có** — `PipelineName` đã ghi và commit trên nhánh `master`.
 
-**Lấy ở đâu** — Outputs ở mục 1 và lệnh `git rev-parse --short main`.
+**Lấy ở đâu** — Outputs ở mục 1 và lệnh `git rev-parse --short master`.
 
 ~~~powershell
 $CodeCommitUrl = "codecommit::${Region}://$($env:AWS_PROFILE)@nt548-lab2"
@@ -84,17 +84,17 @@ if ((git remote) -contains 'codecommit') {
     git remote add codecommit $CodeCommitUrl
     if ($LASTEXITCODE -ne 0) { throw 'Khong them duoc remote codecommit.' }
 }
-git push codecommit main
+git push codecommit master
 if ($LASTEXITCODE -ne 0) { throw 'Push CodeCommit chua thanh cong.' }
-git rev-parse --short main
+git rev-parse --short master
 ~~~
 
 Nếu remote `codecommit` đã có, xem `git remote get-url codecommit`. Nếu địa chỉ khác, chạy `git remote set-url codecommit $CodeCommitUrl` rồi push. Nếu Git báo thiếu `remote-codecommit`, quay lại bước nạp PATH ở mục 0. [Cách Git xác thực vào CodeCommit](https://docs.aws.amazon.com/codecommit/latest/userguide/setting-up-git-remote-codecommit.html)
 
-1. Vào **CodeCommit → Repositories → nt548-lab2 → Commits**, chọn `main` và tìm commit vừa push.
+1. Vào **CodeCommit → Repositories → nt548-lab2 → Commits**, chọn `master` và tìm commit vừa push.
 2. Vào **CodePipeline → Pipelines**, mở pipeline theo `PipelineName`. Đối chiếu commit ở Source với commit vừa push. Nếu chưa có execution cho commit đó sau khi làm mới, bấm **Release change** một lần. Ghi cách kích hoạt thực tế và execution ID.
 
-**Dừng và ghi báo cáo — C2-01.** Chụp trang commit CodeCommit thấy repo, nhánh và commit ID. Chú thích **Hình C2-01. Commit [SHA] trên nhánh main được dùng làm nguồn cho CodePipeline.** Trong Word, ghi pipeline bắt đầu bằng sự kiện push qua EventBridge hoặc bằng **Release change** theo lần chạy thực tế.
+**Dừng và ghi báo cáo — C2-01.** Chụp trang commit CodeCommit thấy repo, nhánh và commit ID. Chú thích **Hình C2-01. Commit [SHA] trên nhánh master được dùng làm nguồn cho CodePipeline.** Trong Word, ghi pipeline bắt đầu bằng sự kiện push qua EventBridge hoặc bằng **Release change** theo lần chạy thực tế.
 
 ## 3. Kiểm tra log Build và Deploy
 

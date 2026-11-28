@@ -4,6 +4,7 @@ pipeline {
 
     options {
         disableConcurrentBuilds()
+        skipDefaultCheckout()
         timestamps()
         timeout(time: 30, unit: 'MINUTES')
     }
@@ -13,6 +14,12 @@ pipeline {
     }
 
     stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
         stage('Build') {
             steps {
                 script {

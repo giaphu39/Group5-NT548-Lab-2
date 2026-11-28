@@ -1,191 +1,252 @@
-# Câu 1 · Terraform, GitHub Actions và Checkov
+# Câu 1 – Terraform, GitHub Actions và Checkov
 
-Dùng file này từ lúc chuẩn bị repo đến lúc dọn AWS. Ở mỗi điểm **Dừng và ghi báo cáo**, chụp ảnh trước rồi điền kết quả thực tế vào phần Câu 1 của [bản nháp báo cáo](../BAO-CAO-LAB2.md). Các mã như `C1-01` dùng để đặt tên ảnh và tham chiếu trong Word.
+Dán từng khối lệnh vào **PowerShell trên máy bạn**, tại thư mục `LAB2`. Dùng cùng cửa sổ từ bước 0 đến bước 5 để giữ các biến. Nếu đã kiểm tra Account ID, CIDR và key pair ở bước 0, sang mục **0.2** để kiểm tra repo rồi làm bước 1.
 
-## 0. Chuẩn bị AWS và repo GitHub
+Khi gặp mục **Chụp báo cáo**, lưu ảnh theo mã C1-01 đến C1-07 rồi ghi kết quả thực tế vào [bản nháp báo cáo](../BAO-CAO-LAB2.md). Trình duyệt dùng để đăng nhập khi cần, xem log workflow và chụp AWS Console.
 
-**Thông tin cần có** — Profile `lab2-personal`, Account ID, region, tên key pair, file `.pem`, tài khoản GitHub và URL repo.
+## 0. Chuẩn bị AWS và GitHub
 
-**Lấy ở đâu** — Đối chiếu profile, tạo key pair và đặt cảnh báo trong [checklist AWS cá nhân](KIEM-TRA-AWS-CA-NHAN.md). Nếu thiếu `gh`, xem [hướng dẫn cài công cụ](HUONG-DAN-CAI-CONG-CU.md).
+### 0.1 Kiểm tra AWS
 
-### Đưa mã nguồn lên GitHub
+**Dán vào PowerShell** nếu bạn chưa chạy phần này hoặc đã mở cửa sổ mới. Chuẩn bị profile `lab2-personal` và file `.pem` theo [checklist AWS cá nhân](KIEM-TRA-AWS-CA-NHAN.md). Cần AWS CLI, Git, GitHub CLI (`gh`), Terraform và OpenSSH. Xem [hướng dẫn cài công cụ](HUONG-DAN-CAI-CONG-CU.md) nếu thiếu.
 
-1. Trên GitHub chọn **+ → New repository**. Chọn **Private**. Nếu repo mới và bạn đưa thư mục có sẵn lên, để trống tùy chọn README, .gitignore và license.
-2. Trong PowerShell, chạy các lệnh dưới. Thay `OWNER/REPO` bằng phần lấy từ URL GitHub. Nếu `gh auth status` báo chưa đăng nhập, chạy `gh auth login`, chọn **GitHub.com → HTTPS → đăng nhập qua trình duyệt** và đồng ý xác thực Git bằng tài khoản GitHub khi được hỏi.
-
-~~~powershell
-Set-Location 'D:\01_Study\01_UIT\HK5\NT548\LAB_TH\LAB2'
-$Repo = 'OWNER/REPO'
-gh auth status
-~~~
-
-Nếu `LAB2` chưa có repo Git riêng và repo GitHub mới đang trống, chạy:
-
-~~~powershell
-git init -b main
-git add .
-git diff --cached --name-only
-~~~
-
-Kiểm tra danh sách stage thấy `.github/workflows/deploy.yaml`, `terraform/` và các file của bài ở đúng gốc. Bỏ khỏi stage các file chứa thông tin đăng nhập, khóa hoặc ảnh cá nhân nếu có. Sau đó chạy:
-
-~~~powershell
-git commit -m "Add NT548 Lab 2"
-git remote add origin "https://github.com/$Repo.git"
-git push -u origin main
-~~~
-
-Nếu repo đã kết nối, xem `git rev-parse --show-toplevel`, `git remote -v` và `git branch --show-current` để xác nhận đúng gốc repo, URL và nhánh `main`. Commit những gì cần demo rồi push. Vào tab **Code** trên GitHub, chọn `main` và kiểm tra `.github/workflows/deploy.yaml` ở đúng đường dẫn. Ghi ngày demo, link repo và commit từ `git rev-parse --short HEAD`.
-
-### Nạp biến PowerShell
-
-~~~powershell
+```powershell
 Set-Location 'D:\01_Study\01_UIT\HK5\NT548\LAB_TH\LAB2'
 $env:AWS_PROFILE = 'lab2-personal'
 $Region = 'us-east-1'
 $env:AWS_REGION = $Region
 $env:AWS_PAGER = ''
 $KeyName = 'nt548-lab2'
+
 $AccountId = aws sts get-caller-identity --query Account --output text
 if ($LASTEXITCODE -ne 0) { throw 'Kiem tra phien AWS CLI cua lab2-personal.' }
 $SshCidr = ((Invoke-RestMethod 'https://checkip.amazonaws.com').Trim()) + '/32'
 $AccountId
 $SshCidr
 aws ec2 describe-key-pairs --region $Region --key-names $KeyName --query 'KeyPairs[].KeyName' --output text
-~~~
+```
 
-Dừng nếu Account ID khác AWS Console hoặc lệnh EC2 chưa trả đúng tên key. Nếu bạn dùng tên key khác, sửa `$KeyName`. Ghi lại CIDR đúng lúc deploy để dùng khi dọn. Nếu phiên đăng nhập CLI hết hạn, đăng nhập lại theo [mục 2.2 của checklist](KIEM-TRA-AWS-CA-NHAN.md#22-nếu-hiện-chỉ-có-email-root).
+Tiếp tục khi Account ID trùng với AWS Console, IP có đuôi `/32` và lệnh EC2 in đúng tên key pair. Nếu dùng key khác, sửa `$KeyName` rồi chạy lại khối trên.
 
-## 1. Dựng bootstrap và điền GitHub Variables
+### 0.2 Kiểm tra repo GitHub
 
-**Thông tin cần có** — `$Repo`, `$Region`, GitHub CLI đã đăng nhập và ARN OIDC provider nếu đã có.
+**Dán vào PowerShell.** Nếu chưa đăng nhập, chạy `gh auth login --hostname github.com --git-protocol https --web` rồi làm theo yêu cầu trên trình duyệt. Dùng tài khoản có quyền quản trị repo để đặt repository variables.
 
-**Lấy ở đâu** — Repo và region ở mục 0. Trong AWS Console mở **IAM → Identity providers**. Nếu thấy `token.actions.githubusercontent.com`, dùng dòng chú thích trong khối dưới để tái sử dụng provider. Nếu chưa có, stack sẽ tạo.
+```powershell
+gh auth status --hostname github.com
+git rev-parse --show-toplevel
+git status --short
+git remote -v
+```
 
-Khối này dùng subject có owner ID và repo ID theo mặc định của repo mới trên GitHub.com. Với repo cũ vẫn dùng subject legacy, bổ sung `$Subject = ''` ngay sau dòng gán subject. [Định dạng GitHub OIDC subject](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims)
+Dòng đầu ra của `git rev-parse` phải trỏ tới `LAB2`. Repo của bạn đã có `origin`. Kiểm tra URL đó là repo dự định dùng cho demo. Nếu bắt đầu từ một repo Git local đã có commit và chưa có remote, có thể tạo repo riêng bằng `gh repo create nt548-lab2 --private --source . --remote origin`.
 
-~~~powershell
+**Dán khối sau vào PowerShell** để lấy tên repo từ `origin` và kiểm tra workflow trên `master`.
+
+```powershell
+$Origin = git remote get-url origin
+if ($LASTEXITCODE -ne 0 -or $Origin -notmatch 'github\.com[/:](?<Repo>[\w.-]+/[\w.-]+?)(?:\.git)?$') {
+    throw 'Kiem tra lai URL GitHub cua origin.'
+}
+$Repo = $Matches.Repo
+$Repo
+gh workflow view deploy.yaml --repo $Repo --ref master --yaml | Select-String -SimpleMatch 'refs/heads/master'
+```
+
+Nếu lệnh trên in ra điều kiện `refs/heads/master`, workflow trên GitHub đã dùng đúng nhánh. Nếu workflow chưa có hoặc điều kiện nhánh chưa khớp, xem `git status --short` và commit các thay đổi dùng cho demo trên `master` local. Sau đó **dán hai lệnh sau vào PowerShell** để đẩy nhánh này lên GitHub. Nếu repo đã cấu hình `AWS_ROLE_ARN` từ lần trước, việc push thay đổi workflow có thể tự kích hoạt apply.
+
+```powershell
+gh auth setup-git --hostname github.com
+git push origin master
+```
+
+Nếu push báo thiếu quyền workflow, chạy `gh auth refresh --hostname github.com --scopes workflow` rồi thử lại. Nếu Git báo nhánh remote đã có commit khác, kiểm tra lịch sử `master` trước khi cập nhật. Kiểm tra nhánh mặc định bằng `gh repo view $Repo --json defaultBranchRef --jq '.defaultBranchRef.name'`. Nếu repo dành cho lab và kết quả khác `master`, chạy `gh repo edit $Repo --default-branch master` để GitHub nhận workflow dispatch từ `master`.
+
+## 1. Tạo bootstrap và đặt GitHub Variables
+
+**Dán cả khối dưới vào PowerShell.** Lệnh đọc thông tin repo, kiểm tra OIDC provider và tạo stack `nt548-lab2-github`. Sau đó PowerShell lấy role ARN và tên bucket trực tiếp từ CloudFormation rồi đặt đủ sáu biến cho GitHub Actions.
+
+GitHub.com dùng subject kèm ID cho repo mới theo đợt triển khai từ 15/07/2026. Khối lệnh chọn định dạng mặc định theo ngày tạo repo. Với repo cũ đã đổi tên, chuyển chủ sở hữu hoặc bật immutable subject, bỏ dấu `#` ở dòng `$UseImmutableSubject = $true` trước khi chạy. [Định dạng OIDC subject của GitHub](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims)
+
+```powershell
+if (!$Repo -or !$AccountId -or !$Region -or !$SshCidr -or !$KeyName) {
+    throw 'Chay xong buoc 0 trong cua so PowerShell nay.'
+}
 $GitHubMeta = gh api "repos/$Repo" | ConvertFrom-Json
-if (!$GitHubMeta.id -or !$GitHubMeta.owner.id) { throw 'Kiem tra $Repo va gh auth status.' }
-$Subject = "repo:$($GitHubMeta.owner.login)@$($GitHubMeta.owner.id)/$($GitHubMeta.name)@$($GitHubMeta.id):ref:refs/heads/main"
-$Bootstrap = @('AuthMode=oidc', "GitHubRepository=$Repo")
-if ($Subject) { $Bootstrap += "GitHubSubject=$Subject" }
-# Bo dau # cua dong duoi neu IAM da co GitHub OIDC provider.
-# $Bootstrap += "ExistingOidcProviderArn=arn:aws:iam::${AccountId}:oidc-provider/token.actions.githubusercontent.com"
+if ($LASTEXITCODE -ne 0 -or !$GitHubMeta.id -or !$GitHubMeta.owner.id) {
+    throw 'Kiem tra repo va dang nhap GitHub CLI.'
+}
+$Repo = $GitHubMeta.full_name
+$UseImmutableSubject = [datetimeoffset]$GitHubMeta.created_at -ge [datetimeoffset]'2026-07-15T00:00:00Z'
+# $UseImmutableSubject = $true
+$Subject = ''
+if ($UseImmutableSubject) {
+    $Subject = "repo:$($GitHubMeta.owner.login)@$($GitHubMeta.owner.id)/$($GitHubMeta.name)@$($GitHubMeta.id):ref:refs/heads/master"
+}
 
-aws cloudformation deploy --template-file bootstrap/github-terraform.yaml --stack-name nt548-lab2-github --capabilities CAPABILITY_IAM --region $Region --parameter-overrides $Bootstrap
-if ($LASTEXITCODE -ne 0) { throw 'Mo tab Events cua stack nt548-lab2-github de xem loi.' }
-aws cloudformation describe-stacks --stack-name nt548-lab2-github --region $Region --query 'Stacks[0].Outputs' --output table
-~~~
+$ExistingStack = aws cloudformation list-stacks --region $Region --query "StackSummaries[?StackName=='nt548-lab2-github' && StackStatus!='DELETE_COMPLETE'].StackId | [0]" --output json | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0) { throw 'Khong doc duoc danh sach stack CloudFormation.' }
 
-Vào repo GitHub → **Settings → Secrets and variables → Actions → Variables → New repository variable**. Tạo từng biến và dán giá trị thực.
+$ProviderArn = ''
+if ($ExistingStack) {
+    $Parameters = aws cloudformation describe-stacks --stack-name $ExistingStack --region $Region --query 'Stacks[0].Parameters' --output json | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0) { throw 'Khong doc duoc tham so bootstrap.' }
+    $ConfiguredRepo = ($Parameters | Where-Object ParameterKey -eq GitHubRepository).ParameterValue
+    if ($ConfiguredRepo -ne $Repo) { throw 'Stack bootstrap hien tai dang dung cho cau hinh repo khac.' }
+    $ProviderArn = ($Parameters | Where-Object ParameterKey -eq ExistingOidcProviderArn).ParameterValue
+} else {
+    $Providers = aws iam list-open-id-connect-providers --query 'OpenIDConnectProviderList[].Arn' --output json | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0) { throw 'Khong doc duoc danh sach IAM OIDC provider.' }
+    $ProviderArn = $Providers | Where-Object { $_ -eq "arn:aws:iam::${AccountId}:oidc-provider/token.actions.githubusercontent.com" }
+}
 
-| Name | Value |
-| --- | --- |
-| `AWS_AUTH_MODE` | `oidc` |
-| `AWS_REGION` | `us-east-1` hoặc giá trị `$Region` đã chọn |
-| `AWS_ROLE_ARN` | **OutputValue** của `GitHubRoleArn` |
-| `TF_STATE_BUCKET` | **OutputValue** của `StateBucketName` |
-| `ADMIN_SSH_CIDR` | Giá trị `$SshCidr` có đuôi `/32` |
-| `EC2_KEY_NAME` | Giá trị `$KeyName` |
+$Bootstrap = @('AuthMode=oidc', "GitHubRepository=$Repo", "GitHubSubject=$Subject", "ExistingOidcProviderArn=$ProviderArn")
+aws cloudformation deploy --template-file bootstrap/github-terraform.yaml --stack-name nt548-lab2-github --capabilities CAPABILITY_IAM --region $Region --parameter-overrides $Bootstrap --no-fail-on-empty-changeset
+if ($LASTEXITCODE -ne 0) { throw 'Mo CloudFormation > nt548-lab2-github > Events de xem loi.' }
 
-Có thể lấy lại hai output ở **AWS Console → CloudFormation → nt548-lab2-github → Outputs**.
+$Outputs = aws cloudformation describe-stacks --stack-name nt548-lab2-github --region $Region --query 'Stacks[0].Outputs' --output json | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0) { throw 'Khong doc duoc outputs cua bootstrap.' }
+$RoleArn = ($Outputs | Where-Object OutputKey -eq GitHubRoleArn).OutputValue
+$StateBucket = ($Outputs | Where-Object OutputKey -eq StateBucketName).OutputValue
+if (!$RoleArn -or !$StateBucket) { throw 'Thieu GitHubRoleArn hoac StateBucketName.' }
 
-## 2. Chạy plan và ghi kết quả kiểm tra mã
+$Variables = [ordered]@{
+    AWS_AUTH_MODE   = 'oidc'
+    AWS_REGION      = $Region
+    TF_STATE_BUCKET = $StateBucket
+    ADMIN_SSH_CIDR  = $SshCidr
+    EC2_KEY_NAME    = $KeyName
+    AWS_ROLE_ARN    = $RoleArn
+}
+foreach ($Variable in $Variables.GetEnumerator()) {
+    gh variable set $Variable.Key --body $Variable.Value --repo $Repo
+    if ($LASTEXITCODE -ne 0) { throw "Khong dat duoc GitHub variable $($Variable.Key)." }
+}
+gh variable list --repo $Repo
+```
 
-**Thông tin cần có** — Nhánh `main` và sáu repository variables ở mục 1.
+Khi terminal hiện đủ sáu tên trong khối trên, sang bước 2. Nếu GitHub trả lỗi `403`, kiểm tra tài khoản đang đăng nhập có quyền quản trị repo. Tạm dừng push các thay đổi vào `terraform/` hoặc `.github/workflows/deploy.yaml` trên `master` trong lúc demo, vì workflow có thể tự apply khi push.
 
-**Lấy ở đâu** — GitHub → tab **Code** và **Settings → Secrets and variables → Actions → Variables**.
+## 2. Chạy plan và chụp Checkov
 
-Vào **Actions → Terraform Lab 2 → Run workflow**. Chọn branch **main** và operation **plan**, bấm **Run workflow**, mở lượt vừa tạo và chờ job `validate` và `deploy`. Nếu `deploy` bị skip, kiểm tra branch và variables. Nếu OIDC bị từ chối, đối chiếu role ARN, repo, nhánh và subject trước khi chạy lại.
+**Dán vào PowerShell.** Lệnh chạy workflow trên `master`, đợi đến khi xong và mở đúng lượt plan trên trình duyệt.
 
-**Dừng và ghi báo cáo trước khi apply.**
+```powershell
+function Start-Lab2Workflow {
+    param([string] $Operation)
 
-| Ảnh | Dừng ở đâu và chụp gì | Chú thích có thể dùng |
+    $Run = gh api --method POST "repos/$Repo/actions/workflows/deploy.yaml/dispatches" -H 'X-GitHub-Api-Version: 2026-03-10' -f 'ref=master' -f "inputs[operation]=$Operation" | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or !$Run.workflow_run_id) { throw "Kiem tra GitHub Actions cho luot $Operation." }
+    gh run watch $Run.workflow_run_id --repo $Repo --compact --exit-status
+    Start-Process $Run.html_url
+    $Run.html_url
+}
+Start-Lab2Workflow plan
+```
+
+**Chụp báo cáo trên GitHub Actions.** Chỉ sang bước 3 khi job `validate` và `deploy` đều báo thành công, đồng thời bước **Plan** có kết quả. Nếu `deploy` bị skip, kiểm tra `master` và `AWS_ROLE_ARN`. Nếu lỗi ở bước OIDC, kiểm tra định dạng subject và đúng repo ở bước 1.
+
+| Ảnh | Mở và chụp | Chú thích trong Word |
 | --- | --- | --- |
-| **C1-01** | Job `validate` → **Checkov required lab policies**. Chụp tên bước, kết quả và trạng thái. | **Hình C1-01.** Kết quả kiểm tra các chính sách Checkov bắt buộc tại commit [SHA]. |
-| **C1-02** | Job `deploy` → **Plan**. Chụp dòng tổng số tài nguyên thêm, sửa và xóa. | **Hình C1-02.** Terraform plan dự kiến [số thêm] thêm, [số sửa] sửa và [số xóa] xóa. |
+| C1-01 | `validate` → **Checkov required lab policies** | Kết quả kiểm tra các chính sách Checkov bắt buộc tại commit [SHA]. |
+| C1-02 | `deploy` → **Plan**, chụp dòng tổng kết | Terraform dự kiến thêm [số], sửa [số] và xóa [số] tài nguyên. |
 
-**Word — 1.1 Thiết kế và kiểm tra hạ tầng.** Viết ba module Terraform là VPC, Security Groups và EC2, kế thừa cách chia từ `LAB1_REAL`. VPC ID được truyền vào module Security Groups, subnet ID và security group ID được truyền vào module EC2. Ghi kết quả Checkov và số tài nguyên đúng theo log, rồi chèn C1-01 và C1-02.
+**Word 1.1 – Thiết kế và kiểm tra.** Ghi ba module VPC, Security Groups và EC2. VPC ID được truyền cho Security Groups, còn subnet ID và security group ID được truyền cho EC2. Điền kết quả Checkov và số liệu plan rồi chèn hai ảnh.
 
-## 3. Apply và kiểm tra hạ tầng trên Console
+## 3. Apply và chụp hạ tầng
 
-**Thông tin cần có** — Lượt plan đã kiểm tra, commit và region AWS.
+**Dán vào cùng PowerShell** sau khi đã xem và chụp plan. Lệnh này tạo hạ tầng AWS. Workflow tạo plan riêng cho lượt apply rồi thực thi plan đó.
 
-**Lấy ở đâu** — GitHub Actions của mục 2 và biến `$Region`.
+```powershell
+Start-Lab2Workflow apply
+```
 
-1. Vào **Actions → Terraform Lab 2 → Run workflow**, chọn **main** và **apply**. Chờ **Apply the saved plan** và **Show deployment outputs**. Lưu link lượt chạy và ghi `vpc_id`, `public_ec2_ip`, `private_ec2_ip`, `nat_public_ip`. Lượt apply tạo plan của chính lượt đó rồi thực thi. Các push thay đổi `terraform/` hoặc workflow lên `main` có thể kích hoạt apply khi role đã cấu hình.
-2. Trong AWS Console, chọn đúng region. Vào **VPC → Route tables**, lọc theo `vpc_id`. Mở **Routes** của `Lab02-Public-RT` và `Lab02-Private-RT` lần lượt. Ghi target của `0.0.0.0/0`.
-3. Vào **EC2 → Instances**, tìm `Lab02-Public-EC2` và `Lab02-Private-EC2`. Đối chiếu đúng VPC, ghi instance ID và trạng thái. Kiểm tra cột public/private IPv4.
+**Chụp báo cáo.** Trong trang Actions vừa mở, kiểm tra **Apply the saved plan** và **Show deployment outputs**. Ghi link lượt chạy, commit và `vpc_id`. Sau đó mở AWS Console ở region của bước 0 và dùng `vpc_id` để đối chiếu tài nguyên.
 
-**Dừng và ghi báo cáo.**
-
-| Ảnh | Chụp gì | Chú thích có thể dùng |
+| Ảnh | Mở và chụp | Chú thích trong Word |
 | --- | --- | --- |
-| **C1-03** | Kết quả apply và/hoặc bước **Show deployment outputs**. | **Hình C1-03.** Kết quả Terraform apply và thông tin hạ tầng tại lượt chạy [link hoặc ID]. |
-| **C1-04a / C1-04b** | Route của public subnet tới Internet Gateway và route của private subnet tới NAT Gateway. | **Hình C1-04a.** Đường mặc định của public subnet. **Hình C1-04b.** Đường mặc định của private subnet qua NAT Gateway. |
-| **C1-05** | Hai EC2 cùng trạng thái và địa chỉ IPv4. | **Hình C1-05.** Hai EC2 sau triển khai, với địa chỉ IPv4 của bastion và máy private. |
+| C1-03 | GitHub Actions → `deploy` → **Show deployment outputs** | Kết quả Terraform apply và thông tin hạ tầng. |
+| C1-04a | AWS → **VPC → Route tables → Lab02-Public-RT → Routes** | Route mặc định của public subnet trỏ tới Internet Gateway. |
+| C1-04b | AWS → **VPC → Route tables → Lab02-Private-RT → Routes** | Route mặc định của private subnet trỏ tới NAT Gateway. |
+| C1-05 | AWS → **EC2 → Instances**, chọn hai máy `Lab02-Public-EC2` và `Lab02-Private-EC2` | Trạng thái và địa chỉ IPv4 của hai EC2 sau triển khai. |
 
-**Word — 1.2 Triển khai.** Ghi commit và link lượt apply, trạng thái thực tế, cách GitHub Actions dùng OIDC để nhận quyền và dùng S3 để giữ state. Mô tả hai route theo tab Routes và ghi máy nào có public IPv4.
+**Word 1.2 – Triển khai.** Ghi link chạy apply, hai route `0.0.0.0/0` và máy nào có public IPv4. Nêu GitHub Actions dùng OIDC để nhận quyền AWS và S3 để lưu Terraform state.
 
-## 4. Thử SSH và NAT
+## 4. Thử SSH qua bastion và kiểm tra NAT
 
-**Thông tin cần có** — IP public của bastion, IP private của máy bên trong, IP NAT và đường dẫn file `.pem`.
+**Dán cả khối dưới vào PowerShell.** Terraform đọc IP từ state trên S3 và PowerShell tạo file cấu hình SSH tạm. Nếu được hỏi đường dẫn, dán đường dẫn file `.pem` vào chính PowerShell rồi nhấn Enter. Khi OpenSSH hỏi xác nhận host lần đầu, kiểm tra địa chỉ đang kết nối rồi nhập `yes` để tiếp tục.
 
-**Lấy ở đâu** — Ở lượt `apply` trong **GitHub → Actions → deploy → Show deployment outputs**, lấy `public_ec2_ip`, `private_ec2_ip` và `nat_public_ip`. Dùng file `.pem` của key pair đã chọn lúc triển khai.
+```powershell
+terraform -chdir=terraform init -reconfigure -input=false -lockfile=readonly "-backend-config=bucket=$StateBucket" "-backend-config=region=$Region"
+if ($LASTEXITCODE -ne 0) { throw 'Kiem tra ket noi toi Terraform state tren S3.' }
+$Infra = terraform -chdir=terraform output -json | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or !$Infra.public_ec2_ip.value -or !$Infra.private_ec2_ip.value -or !$Infra.nat_public_ip.value) {
+    throw 'Kiem tra luot apply va outputs trong Terraform state.'
+}
 
-Mở cấu hình SSH riêng cho Câu 1 bằng PowerShell:
-
-~~~powershell
-$SshConfig = Join-Path $env:USERPROFILE 'lab2-c1.sshconfig'
-notepad $SshConfig
-~~~
-
-Dán đoạn dưới. Thay `PUBLIC_EC2_IP`, `PRIVATE_EC2_IP` và sửa `IdentityFile` nếu bạn lưu file ở nơi khác. Khi lưu lần đầu, chọn **All files** và lưu đúng tên `lab2-c1.sshconfig`. Với đường dẫn có khoảng trắng, đặt đường dẫn trong dấu ngoặc kép.
-
-~~~sshconfig
+$Pem = Join-Path $env:USERPROFILE "ssh-keys/$KeyName.pem"
+if (!(Test-Path -LiteralPath $Pem -PathType Leaf)) {
+    $Pem = (Read-Host 'Dan duong dan toi file .pem').Trim().Trim('"')
+}
+if (!(Test-Path -LiteralPath $Pem -PathType Leaf)) { throw 'Khong tim thay file .pem.' }
+$IdentityFile = (Resolve-Path -LiteralPath $Pem).Path.Replace('\', '/')
+$SshConfig = Join-Path ([System.IO.Path]::GetTempPath()) 'lab2-c1.sshconfig'
+$SshSettings = @"
 Host lab2-bastion
-  HostName PUBLIC_EC2_IP
+  HostName $($Infra.public_ec2_ip.value)
   User ec2-user
-  IdentityFile ~/ssh-keys/nt548-lab2.pem
+  IdentityFile "$IdentityFile"
   IdentitiesOnly yes
 
 Host lab2-private
-  HostName PRIVATE_EC2_IP
+  HostName $($Infra.private_ec2_ip.value)
   User ec2-user
-  IdentityFile ~/ssh-keys/nt548-lab2.pem
+  IdentityFile "$IdentityFile"
   IdentitiesOnly yes
   ProxyJump lab2-bastion
-~~~
+"@
+[System.IO.File]::WriteAllText($SshConfig, $SshSettings + [Environment]::NewLine)
 
-~~~powershell
+Write-Host 'Bastion:'
 ssh -F $SshConfig lab2-bastion hostname
+if ($LASTEXITCODE -ne 0) { throw 'Kiem tra SSH vao bastion.' }
+Write-Host 'Private EC2 qua bastion:'
 ssh -F $SshConfig lab2-private hostname
-ssh -F $SshConfig lab2-private "curl -fsS https://checkip.amazonaws.com"
-~~~
+if ($LASTEXITCODE -ne 0) { throw 'Kiem tra SSH vao private EC2.' }
+$OutboundIp = ssh -F $SshConfig lab2-private 'curl -fsS https://checkip.amazonaws.com'
+if ($LASTEXITCODE -ne 0 -or !$OutboundIp) { throw 'Kiem tra ket noi Internet tu private EC2.' }
+Write-Host "IP outbound cua private EC2: $OutboundIp"
+Write-Host "IP NAT Gateway: $($Infra.nat_public_ip.value)"
+if ($OutboundIp -eq $Infra.nat_public_ip.value) { Write-Host 'Ket qua: IP trung khop.' }
+```
 
-Đợi EC2 sẵn sàng nếu SSH chưa phản hồi. Khi timeout, kiểm tra IPv4 `/32` của mạng hiện tại, IP của máy và security group. Kiểm thử NAT đạt khi IP ở lệnh cuối khớp IP NAT trong output. Giữ hostname hai máy và kết quả đối chiếu để ghi báo cáo.
+Nếu SSH timeout, đợi EC2 sẵn sàng rồi kiểm tra IP mạng hiện tại có khớp CIDR đã dùng khi apply. Nếu dùng workspace Terraform khác trước đó, chọn `default` bằng `terraform -chdir=terraform workspace select default` sau khi init rồi chạy lại.
 
-**Dừng và ghi báo cáo — C1-06.** Chụp terminal có hai hostname và IP outbound. Chú thích **Hình C1-06. Kiểm thử SSH qua bastion và đối chiếu IP ra Internet của EC2 private với NAT Gateway.**
+**Chụp báo cáo C1-06.** Chụp PowerShell có hai hostname, IP outbound và IP NAT. Chú thích **Kiểm tra SSH qua bastion và đường ra Internet của EC2 private**.
 
-**Word — 1.3 Kiểm thử.** Điền kết quả SSH vào bastion, SSH qua bastion vào máy private và IP outbound [khớp/không khớp] với `nat_public_ip`.
+**Word 1.3 – Kiểm thử.** Ghi SSH vào bastion và private EC2 thành công hay thất bại, sau đó ghi hai IP có trùng nhau hay không.
 
-## 5. Dọn AWS và hoàn tất phần Câu 1
+## 5. Dọn AWS sau khi chụp đủ ảnh
 
-**Thông tin cần có** — Đã lưu C1-01 đến C1-06, thông tin tài nguyên và các biến ở mục 0. Dùng CIDR và key của lần deploy.
+Chờ các lượt GitHub Actions của Câu 1 chạy xong và tạm dừng push. **Dán vào PowerShell để xem trước tài nguyên cần dọn.** Dùng CIDR và key name của lần apply.
 
-**Lấy ở đâu** — Output apply, Console AWS và cửa sổ PowerShell đang dùng.
-
-Chờ workflow chạy xong và tạm ngừng push. Chạy lệnh đầu để xem trước. Nếu đúng tài khoản, region, bootstrap và bucket state, chạy lệnh thứ hai có `-Apply`.
-
-~~~powershell
+```powershell
 $Cleanup = @{ Profile = $env:AWS_PROFILE; AccountId = $AccountId; Region = $Region }
 .\ops\cleanup-aws.ps1 @Cleanup -Part Terraform
+```
+
+Sau khi xác nhận đúng account, region, stack và bucket, **dán khối sau vào PowerShell để dọn thật**. Lệnh gỡ biến role của lab trước khi hủy hạ tầng để chặn các lượt deploy mới. Script hủy hạ tầng Terraform trước rồi xóa bootstrap và bucket state. Nếu destroy lỗi, xử lý khi state còn tồn tại.
+
+```powershell
+$RoleVariable = gh variable list --repo $Repo --json name --jq '.[] | select(.name == "AWS_ROLE_ARN") | .name'
+if ($LASTEXITCODE -ne 0) { throw 'Khong doc duoc GitHub variables.' }
+if ($RoleVariable) {
+    gh variable delete AWS_ROLE_ARN --repo $Repo
+    if ($LASTEXITCODE -ne 0) { throw 'Khong go duoc AWS_ROLE_ARN.' }
+}
 .\ops\cleanup-aws.ps1 @Cleanup -Part Terraform -AdminSshCidr $SshCidr -KeyName $KeyName -Apply
-~~~
+```
 
-Script chạy Terraform destroy trước khi xóa bootstrap và bucket state. Nếu destroy lỗi, xử lý khi state còn tồn tại. Vào đúng region để kiểm tra **EC2 → Instances** đã terminated, **VPC → NAT gateways** đã deleted, **EC2 → Elastic IPs** đã release IP của bài và **EC2 → Volumes** đã dọn volume của bài. Tìm theo ID hoặc tên đã ghi lúc demo. Kiểm tra thêm stack `nt548-lab2-github` và bucket state. Khi kết thúc phần demo, vào **GitHub → Settings → Secrets and variables → Actions → Variables** và bỏ `AWS_ROLE_ARN` của lab để các push sau bỏ qua job deploy. Giữ key pair và file `.pem` nếu còn làm Câu 2.
+**Chụp báo cáo C1-07.** Chụp kết quả dọn trong PowerShell. Kiểm tra đúng region trong AWS Console. Hai EC2 phải ở trạng thái `terminated` hoặc đã biến mất, NAT Gateway đã xóa và Elastic IP cùng EBS volume của lab đã được dọn. Kiểm tra thêm stack `nt548-lab2-github` và bucket state. Giữ key pair và file `.pem` nếu còn dùng cho Câu 2.
 
-**Dừng và ghi báo cáo — C1-07.** Chụp kết quả script hoặc màn hình xác nhận dọn. Chú thích **Hình C1-07. Kết quả hủy hạ tầng Terraform và kiểm tra tài nguyên AWS sau demo.**
-
-**Word — 1.4 Dọn và kết luận.** Ghi kết quả dọn thực tế và tài nguyên còn sót nếu có. Hoàn thiện theo sườn **mục tiêu → thiết kế module và Checkov/plan → apply và route/EC2 → SSH/NAT → dọn**. Thay mọi ô `[...]` bằng kết quả thực tế và che token, mật khẩu hoặc khóa riêng khỏi ảnh.
+**Word 1.4 – Dọn và kết luận.** Chèn ảnh với chú thích **Kết quả hủy hạ tầng Terraform sau demo**. Ghi tài nguyên đã dọn và tài nguyên còn sót nếu có. Điền các ô `[...]` bằng kết quả thực tế và che thông tin xác thực trong ảnh.

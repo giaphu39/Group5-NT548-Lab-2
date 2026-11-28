@@ -16,7 +16,7 @@ python --version
 | Lệnh kiểm tra | Công cụ | Công dụng trong LAB2 |
 | --- | --- | --- |
 | `aws --version` | **AWS CLI** | Gọi dịch vụ AWS từ PowerShell. Dùng `aws sts get-caller-identity` để đối chiếu tài khoản. Dùng `aws cloudformation deploy` để tạo bootstrap ở Câu 1 hoặc pipeline ở Câu 2. Script dọn cũng gọi AWS CLI. |
-| `git --version` | **Git** | Theo dõi thay đổi, tạo commit và quản lý nhánh. `git push origin main` đưa mã lên GitHub. `git push codecommit main` đưa mã lên CodeCommit cho Câu 2. |
+| `git --version` | **Git** | Theo dõi thay đổi, tạo commit và quản lý nhánh. `git push origin master` đưa mã lên GitHub. `git push codecommit master` đưa mã lên CodeCommit cho Câu 2. |
 | `gh --version` | **GitHub CLI** | Làm việc với tài khoản và API của GitHub từ terminal. Trong Câu 1, guide dùng `gh api` để lấy GitHub owner ID và repo ID cho cấu hình OIDC. |
 | `terraform version` | **Terraform CLI** | Đọc file `.tf`, tính thay đổi qua `plan`, tạo hoặc cập nhật hạ tầng qua `apply`, và xóa qua `destroy`. GitHub Actions chạy Terraform trên runner ở Câu 1. Bản trên Windows dùng khi script dọn gọi Terraform local. Repo yêu cầu `>= 1.10, < 2.0`, nên bản `1.16.2` đáp ứng. |
 | `ssh -V` | **OpenSSH client** | Kiểm thử kết nối đến bastion EC2 bằng file `.pem`, rồi kết nối máy EC2 private qua bastion bằng `ProxyJump`. Dùng sau khi dựng hạ tầng ở Câu 1 hoặc Câu 2. |
@@ -44,7 +44,7 @@ $GitHubMeta.owner.id
 $GitHubMeta.id
 ~~~
 
-`$GitHubMeta.owner.id` là ID số của chủ sở hữu repo. `$GitHubMeta.id` là ID số của chính repo. Với repo dùng định dạng OIDC có ID, guide ghép các giá trị này với tên owner, tên repo và nhánh `main` để AWS nhận diện đúng workflow được phép dùng IAM role. Vì vậy **`gh` phục vụ bước cấu hình Câu 1 trên máy bạn**. Khi workflow chạy, **GitHub Actions dùng OIDC để nhận quyền AWS**. Profile AWS CLI `lab2-personal` dùng cho các lệnh AWS chạy từ PowerShell trên máy bạn.
+`$GitHubMeta.owner.id` là ID số của chủ sở hữu repo. `$GitHubMeta.id` là ID số của chính repo. Với repo dùng định dạng OIDC có ID, guide ghép các giá trị này với tên owner, tên repo và nhánh `master` để AWS nhận diện đúng workflow được phép dùng IAM role. Vì vậy **`gh` phục vụ bước cấu hình Câu 1 trên máy bạn**. Khi workflow chạy, **GitHub Actions dùng OIDC để nhận quyền AWS**. Profile AWS CLI `lab2-personal` dùng cho các lệnh AWS chạy từ PowerShell trên máy bạn.
 
 Đọc thêm [lệnh gh api](https://cli.github.com/manual/gh_api), [lệnh gh auth status](https://cli.github.com/manual/gh_auth_status) và [định dạng GitHub OIDC subject](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims).
 

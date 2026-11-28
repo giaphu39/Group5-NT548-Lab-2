@@ -8,8 +8,8 @@
 
 | Câu | Khi bắt đầu, hệ thống đọc gì? | Ai điều phối? Ai làm việc chính? | Kết quả nhìn thấy khi demo |
 | --- | --- | --- | --- |
-| **1. Dựng hạ tầng bằng Terraform** | Các file `.tf` trong repo GitHub, nhánh `main` | **GitHub Actions** chạy các bước. **Checkov** rà cấu hình. **Terraform** tạo hạ tầng AWS. | Log Checkov, danh sách thay đổi trong `plan`, hai máy EC2 và kết quả thử SSH/NAT. |
-| **2. Dựng hạ tầng bằng CloudFormation** | Các file YAML trong repo CodeCommit, nhánh `main` | **CodePipeline** điều phối. **CodeBuild** chạy kiểm tra. **CloudFormation** tạo hạ tầng AWS. | Ba stage Source, Build, Deploy. Stack `nt548-lab2-network` và kết quả thử SSH/NAT. |
+| **1. Dựng hạ tầng bằng Terraform** | Các file `.tf` trong repo GitHub, nhánh `master` | **GitHub Actions** chạy các bước. **Checkov** rà cấu hình. **Terraform** tạo hạ tầng AWS. | Log Checkov, danh sách thay đổi trong `plan`, hai máy EC2 và kết quả thử SSH/NAT. |
+| **2. Dựng hạ tầng bằng CloudFormation** | Các file YAML trong repo CodeCommit, nhánh `master` | **CodePipeline** điều phối. **CodeBuild** chạy kiểm tra. **CloudFormation** tạo hạ tầng AWS. | Ba stage Source, Build, Deploy. Stack `nt548-lab2-network` và kết quả thử SSH/NAT. |
 | **3. Đưa ứng dụng vào chạy** | Mã Python và `Jenkinsfile` trong repo GitHub | **Jenkins** điều phối. **Docker** đóng gói. **SonarQube** đánh giá chất lượng. **Kubernetes** chạy ứng dụng. | Hai Pod ứng dụng chạy trong cluster kind. Gọi `/api/summary` thấy dữ liệu Catalog. |
 
 Theo cách chuẩn bị trong guide, Câu 1 và Câu 2 có thể **dùng lại tài khoản AWS, region, key pair, CIDR SSH và bản mã nguồn trên máy**. Câu 3 có thể dùng chung repo GitHub với Câu 1. Terraform state và VPC của Câu 1 thuộc riêng Câu 1. CodeCommit, artifact và stack workload của Câu 2 thuộc riêng Câu 2. Jenkins và kind dùng Docker Engine trên Linux.
@@ -59,7 +59,7 @@ Ví dụ, nếu muốn sửa cách mở cổng SSH, nhóm chỉnh mã Terraform,
 
 | Công nghệ | Dùng để làm gì trong Câu 2? |
 | --- | --- |
-| **CodeCommit** | Kho Git trên AWS giữ mã nguồn. Khi bạn push `main`, commit đó trở thành đầu vào của stage Source. |
+| **CodeCommit** | Kho Git trên AWS giữ mã nguồn. Khi bạn push `master`, commit đó trở thành đầu vào của stage Source. |
 | **EventBridge** | Nhận sự kiện thay đổi nhánh CodeCommit và kích hoạt một lượt chạy CodePipeline theo cấu hình mặc định của bài. |
 | **CodePipeline** | Điều phối ba chặng **Source → Build → Deploy**. Nó chuyển đầu ra giữa các chặng và ghi trạng thái, để bạn biết commit đang ở bước nào hoặc lỗi ở đâu. |
 | **CodeBuild** | Môi trường thực thi lệnh ở chặng Build. Nó đọc `buildspec.yml` để biết cần cài công cụ nào, chạy kiểm tra nào và bàn giao file gì. |
@@ -69,7 +69,7 @@ Ví dụ, nếu muốn sửa cách mở cổng SSH, nhóm chỉnh mã Terraform,
 
 Ví dụ, sau khi bạn push một commit, **CodeCommit** giữ commit đó, **CodePipeline** gọi **CodeBuild** để kiểm tra và chờ kết quả. Nếu cfn-lint hoặc Taskcat lỗi, stage Build báo lỗi và lượt chạy dừng ở đó. Khi Build đạt, **CloudFormation** nhận template và dựng stack workload. [Cách CodePipeline khai báo các stage và action](https://docs.aws.amazon.com/codepipeline/latest/userguide/reference-pipeline-structure.html)
 
-**Luồng.** Dùng AWS CLI deploy [cloudformation/pipeline.yaml](../../cloudformation/pipeline.yaml) để tạo stack `nt548-lab2-pipeline`. Stack tạo CodeCommit, CodeBuild, CodePipeline, S3 artifact và cấu hình EventBridge trong chế độ mặc định của guide. Push `main` sang CodeCommit để pipeline lấy commit. Nếu cần, có thể bấm **Release change** theo guide.
+**Luồng.** Dùng AWS CLI deploy [cloudformation/pipeline.yaml](../../cloudformation/pipeline.yaml) để tạo stack `nt548-lab2-pipeline`. Stack tạo CodeCommit, CodeBuild, CodePipeline, S3 artifact và cấu hình EventBridge trong chế độ mặc định của guide. Push `master` sang CodeCommit để pipeline lấy commit. Nếu cần, có thể bấm **Release change** theo guide.
 
 | Stage | Việc thực hiện |
 | --- | --- |
@@ -111,8 +111,8 @@ Ví dụ, unit test có thể chạy đạt nhưng kết quả phân tích vẫn
 | Khi nào | Chuẩn bị | Sau đó làm gì |
 | --- | --- | --- |
 | **Trước khi làm phần AWS** | Trên Windows kiểm tra AWS CLI v2, Git, Terraform, OpenSSH và Python. Cấu hình profile AWS, region, EC2 key pair và CIDR SSH. | Dùng [kiểm tra AWS cá nhân](../guide/KIEM-TRA-AWS-CA-NHAN.md). Mọi lệnh AWS cho Câu 1–2 đều chạy từ gốc `LAB2` theo guide. |
-| **Khi chọn Câu 1** | Cài `gh`, đăng nhập GitHub, đưa mã lên nhánh `main`, rồi làm bootstrap OIDC và S3 state. | `plan` → chụp Checkov và plan → `apply` → kiểm thử SSH/NAT → dọn Câu 1. |
-| **Khi chọn Câu 2** | Cài `git-remote-codecommit` bằng Python. Chuẩn bị nhánh `main` trong repo Git local. | Tạo stack pipeline → thêm remote và push CodeCommit → mở log của từng stage → thử SSH/NAT → dọn Câu 2. Có thể bắt đầu bước này khi AWS đã sẵn sàng, kể cả khi chưa chạy Câu 1. |
+| **Khi chọn Câu 1** | Cài `gh`, đăng nhập GitHub, đưa mã lên nhánh `master`, rồi làm bootstrap OIDC và S3 state. | `plan` → chụp Checkov và plan → `apply` → kiểm thử SSH/NAT → dọn Câu 1. |
+| **Khi chọn Câu 2** | Cài `git-remote-codecommit` bằng Python. Chuẩn bị nhánh `master` trong repo Git local. | Tạo stack pipeline → thêm remote và push CodeCommit → mở log của từng stage → thử SSH/NAT → dọn Câu 2. Có thể bắt đầu bước này khi AWS đã sẵn sàng, kể cả khi chưa chạy Câu 1. |
 | **Khi chọn Câu 3** | Chuẩn bị Linux x86_64, Docker Engine, Docker Compose, kind và kubectl. Dùng mã đã đưa lên GitHub để Jenkins checkout. | Tạo cluster kind → khởi động Jenkins/SonarQube → cấu hình job và token trong Jenkins → build → kiểm tra API và chụp ảnh → dọn local. |
 
 Lệnh cài từng công cụ nằm ở [hướng dẫn cài công cụ](../guide/HUONG-DAN-CAI-CONG-CU.md). Lệnh thực hiện nằm ở [hướng dẫn chạy](../guide/HUONG-DAN-CHAY.md). Khi demo, mở [kịch bản chụp ảnh](../guide/HUONG-DAN-DEMO.md) và [bản nháp báo cáo](../BAO-CAO-LAB2.md). Điền kết quả ngay tại mỗi điểm dừng. Nếu làm cả hai câu AWS trong cùng buổi, dọn xong câu vừa chạy trước khi tạo hạ tầng của câu còn lại.

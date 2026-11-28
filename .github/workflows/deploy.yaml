@@ -7,7 +7,7 @@ on:
       - terraform/**
       - .github/workflows/deploy.yaml
   push:
-    branches: [main]
+    branches: [master]
     paths:
       - terraform/**
       - .github/workflows/deploy.yaml
@@ -48,7 +48,7 @@ jobs:
   deploy:
     needs: validate
     if: >-
-      github.ref == 'refs/heads/main' &&
+      github.ref == 'refs/heads/master' &&
       ((vars.AWS_AUTH_MODE == 'learner-lab' && github.event_name == 'workflow_dispatch') ||
        ((vars.AWS_AUTH_MODE == '' || vars.AWS_AUTH_MODE == 'oidc') &&
         vars.AWS_ROLE_ARN != '' && github.event_name != 'pull_request'))

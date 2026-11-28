@@ -8,7 +8,7 @@ Parameters:
     AllowedPattern: '[A-Za-z0-9_.-]{1,100}'
   BranchName:
     Type: String
-    Default: main
+    Default: master
   WorkloadStackName:
     Type: String
     Default: nt548-lab2-network

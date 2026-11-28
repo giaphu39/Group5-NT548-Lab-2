@@ -4,16 +4,17 @@ Làm trong **Bash trên Linux x86_64**, dùng WSL2 với Docker Engine trong dis
 
 ## 0. Chuẩn bị repo và kiểm tra Linux
 
-**Thông tin cần có** — URL GitHub, commit trên `main`, Docker Engine, Docker Compose, kind và kubectl.
+**Thông tin cần có** — URL GitHub, commit trên `master`, Docker Engine, Docker Compose, kind và kubectl.
 
 **Lấy ở đâu** — URL tại **GitHub → Code → HTTPS**. Công cụ Linux ở [mục 4 của hướng dẫn cài](HUONG-DAN-CAI-CONG-CU.md#4-chuẩn-bị-linux-cho-câu-3-khi-cần). Dự trù khoảng 8 GB RAM cho môi trường demo.
 
-Dùng repo riêng cho thư mục `LAB2`, với `Jenkinsfile`, `app/`, `ops/` và `k8s/` nằm ở gốc. Nếu chưa có repo GitHub, làm phần **Đưa mã nguồn lên GitHub** ở [file Câu 1](1_TERRAFORM-GITHUB-ACTIONS.md#đưa-mã-nguồn-lên-github). Sau đó quay lại đây. Clone vào filesystem Linux, ví dụ:
+Dùng repo riêng cho thư mục `LAB2`, với `Jenkinsfile`, `app/`, `ops/` và `k8s/` nằm ở gốc. Đẩy commit dùng cho demo lên `master` trên GitHub trước khi chạy Jenkins. Nếu cần tạo repo hoặc cấu hình GitHub, xem [mục kiểm tra repo GitHub](1_TERRAFORM-GITHUB-ACTIONS.md#02-kiểm-tra-repo-github). Sau đó clone vào filesystem Linux:
 
 ~~~bash
 cd ~
-git clone https://github.com/OWNER/REPO.git nt548-lab2
+git clone --branch master https://github.com/OWNER/REPO.git nt548-lab2
 cd nt548-lab2
+git branch --show-current
 git rev-parse --short HEAD
 ls Jenkinsfile app ops k8s
 docker info
@@ -22,7 +23,7 @@ kind version
 kubectl version --client
 ~~~
 
-Thay `OWNER/REPO` bằng URL thật. Với repo private, đăng nhập GitHub bằng công cụ Git đang dùng trong Linux hoặc dùng thông tin xác thực có quyền đọc. Nếu đã clone sẵn, vào repo và kiểm tra đúng nhánh `main`. Ghi link repo, commit và ngày làm.
+Thay `OWNER/REPO` bằng URL thật. Với repo private, đăng nhập GitHub bằng công cụ Git đang dùng trong Linux hoặc dùng thông tin xác thực có quyền đọc. Nếu đã clone sẵn, vào repo, chạy `git fetch origin`, `git switch master` rồi `git pull --ff-only origin master`. Ghi link repo, commit và ngày làm.
 
 ## 1. Tạo kind và bật Jenkins/SonarQube
 
@@ -58,7 +59,7 @@ ssh -N -L 8080:127.0.0.1:8080 -L 9000:127.0.0.1:9000 USER@VM_IP
 
 **Lấy ở đâu** — Tạo token trong SonarQube. Lấy URL tại GitHub. Lấy mật khẩu khởi tạo Jenkins bằng lệnh dưới.
 
-1. **SonarQube:** mở cổng 9000. Lần đầu đăng nhập `admin/admin`, đổi mật khẩu. Tạo project local/manual với **Project key** `nt548-lab2`, tên hiển thị có thể dùng cùng tên và nhánh `main`. Tạo token có quyền **Execute Analysis** cho project. Lưu token để nhập vào Jenkins.
+1. **SonarQube:** mở cổng 9000. Lần đầu đăng nhập `admin/admin`, đổi mật khẩu. Tạo project local/manual với **Project key** `nt548-lab2`, tên hiển thị có thể dùng cùng tên và nhánh `master`. Tạo token có quyền **Execute Analysis** cho project. Lưu token để nhập vào Jenkins.
 2. **Jenkins:** mở cổng 8080. Lần đầu lấy mật khẩu khởi tạo trong Bash và hoàn tất màn hình thiết lập trước khi tạo job.
 
 ~~~bash
@@ -66,7 +67,7 @@ docker compose -f ops/compose.yaml exec jenkins cat /var/jenkins_home/secrets/in
 ~~~
 
 3. Trong **Manage Jenkins → Credentials → System → Global credentials → Add Credentials**, thêm **Secret text**. Điền token SonarQube vào ô Secret và **ID** `nt548-sonar-token`. Với repo private, tạo thêm credential loại **Username with password**, username GitHub và token có quyền đọc repo ở ô Password. Chỉ nhập mật khẩu và token trực tiếp vào giao diện cần dùng.
-4. Từ trang chính Jenkins, chọn **New Item → Pipeline**, đặt tên `nt548-lab2` → **OK**. Trong phần **Pipeline**, chọn **Definition → Pipeline script from SCM → Git**. Điền URL HTTPS, chọn credential GitHub nếu repo private, **Branch Specifier** `*/main` và **Script Path** `Jenkinsfile`. Bấm **Save**.
+4. Từ trang chính Jenkins, chọn **New Item → Pipeline**, đặt tên `nt548-lab2` → **OK**. Trong phần **Pipeline**, chọn **Definition → Pipeline script from SCM → Git**. Điền URL HTTPS, chọn credential GitHub nếu repo private, **Branch Specifier** `*/master` và **Script Path** `Jenkinsfile`. Nếu job đã có, vào **Configure → Pipeline** để cập nhật Branch Specifier. Bấm **Save**.
 
 ## 3. Build và ghi kết quả Jenkins/SonarQube
 
@@ -74,7 +75,7 @@ docker compose -f ops/compose.yaml exec jenkins cat /var/jenkins_home/secrets/in
 
 **Lấy ở đâu** — Trang job Jenkins và trang project SonarQube.
 
-1. Bấm **Build Now**. Mở build vừa chạy rồi mở **Console Output**. Pipeline build hai image `catalog` và `gateway` theo tag commit, chạy unit test, tạo `coverage.xml`, chạy SonarQube Quality Gate, deploy rồi smoke test.
+1. Bấm **Build Now**. Mở build vừa chạy rồi mở **Console Output**. Stage **Checkout** lấy mã theo cấu hình Git của job. Đối chiếu commit checkout với commit trên `master` dùng cho demo. Pipeline build hai image `catalog` và `gateway` theo tag commit, chạy unit test, tạo `coverage.xml`, chạy SonarQube Quality Gate, deploy rồi smoke test.
 2. Ghi build number, link build, commit và số test thực tế từ Console Output. Nếu có `coverage.xml` trong Artifacts, ghi tên file và lưu khi cần.
 3. Mở **SonarQube → nt548-lab2**. Xem **Quality Gate** và số liệu như coverage đang hiển thị. Nếu Quality Gate trượt, mở điều kiện bị lỗi, lưu ảnh và log, rồi xử lý trước khi chạy lại. Nếu Jenkins lỗi Docker socket hoặc kubeconfig, kiểm tra `DOCKER_GID`, đúng Docker Engine và quyền đọc file kubeconfig của UID 1000.
 
